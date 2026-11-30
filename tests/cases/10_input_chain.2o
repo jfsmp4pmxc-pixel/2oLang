@@ -1,0 +1,9 @@
+// chuỗi if / else if toàn `input "..."`: chỉ đọc MỘT dòng cho cả chuỗi (mỗi lần chạy một dòng nhập)
+global {}
+var {}
+entry {
+    if (input "hep") { msg "nhận hep\n"; }
+    else if (input "m") { msg "nhận m\n"; }
+    else { msg "đéo rõ lệnh\n"; }
+    exit;
+}
