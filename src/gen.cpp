@@ -71,13 +71,15 @@ int Gen::fnLabel(const std::string& name) {
     return f.label;
 }
 
-void Gen::registerFn(const FuncDef& f, int mod, bool raw) {
+void Gen::registerFn(const FuncDef& f, int mod, bool raw, const std::string& key, int cls) {
+    const std::string nm = key.empty() ? f.name : key;
     if (!raw && f.name.rfind("rt_", 0) == 0) fail(f.pos, "tên hàm '" + f.name + "' bắt đầu bằng rt_ là phần dành riêng cho runtime");
-    auto it = fns.find(f.name);
+    auto it = fns.find(nm);
     if (it != fns.end() && it->second.defined)
         fail(f.pos, "hàm '" + f.name + "' đã được định nghĩa ở " + posStr(it->second.pos));
-    FnInfo& fi = fns[f.name];
-    fnLabel(f.name);
+    FnInfo& fi = fns[nm];
+    fnLabel(nm);
+    fi.cls = cls;
     fi.arity = f.params.size();
     fi.raw = raw;
     fi.defined = true;
@@ -130,6 +132,11 @@ int Gen::resolveVar(const std::string& name, int32_t& off, bool& local, std::str
 }
 
 void Gen::loadVar(const Expr& e) {
+    if (!cx.slots.count(e.s))
+        if (const FieldInfo* tf = thisField(e.s)) {
+            loadThisField(*tf);
+            return;
+        }
     int32_t off;
     bool local;
     std::string amb;
@@ -148,6 +155,11 @@ void Gen::loadVar(const Expr& e) {
 }
 
 void Gen::storeVar(const Expr& e) {  // giá trị đang ở eax
+    if (!cx.slots.count(e.s))
+        if (const FieldInfo* tf = thisField(e.s)) {
+            storeThisField(*tf);
+            return;
+        }
     int32_t off;
     bool local;
     std::string amb;
@@ -157,6 +169,8 @@ void Gen::storeVar(const Expr& e) {  // giá trị đang ở eax
     if (local) {
         as.store(EBP, off, EAX);
     } else {
+        auto ot = offType.find((uint32_t)off);
+        if (ot != offType.end()) coerceEax(ot->second);  // biến có kiểu: kiểm tra / đổi kiểu khi gán
         as.leaData(ECX, (uint32_t)off);
         as.store(ECX, 0, EAX);
     }
@@ -239,6 +253,8 @@ void Gen::emitFunction(const FnInfo& fi, const FuncDef& f) {
     cx = Ctx{};
     cx.raw = fi.raw;
     cx.mod = fi.mod;
+    cx.cls = fi.cls;
+    cx.retType = f.retType;
     size_t n = f.params.size();
     for (size_t j = 0; j < n; j++) {
         if (cx.slots.count(f.params[j])) {
@@ -255,10 +271,11 @@ void Gen::emitFunction(const FnInfo& fi, const FuncDef& f) {
         int32_t off;
         bool loc;
         if (cx.slots.count(name)) continue;
+        if (cx.cls > 0 && thisField(name)) continue;  // gán vào trường của đối tượng đang gọi
         if (!cx.raw && resolveVar(name, off, loc)) continue;  // gán vào var/global đã có
         cx.slots[name] = -(int32_t)((++nl) * W);
     }
-    as.bind(fns[f.name].label);
+    as.bind(fi.label);
     as.push(EBP);
     as.movRR(EBP, ESP);
     for (int i = 0; i < nl; i++) as.pushI(0);
@@ -276,7 +293,6 @@ void Gen::emitDeclInit(const Stmt& d, int mod, bool global) {
     cx.mod = mod;
     std::string key = global ? "g:" + d.name : std::to_string(mod) + ":" + d.name;
     uint32_t off = vars.at(key);
-    auto lit = [&](const Expr& e) { return e.k == EK::Int || e.k == EK::Float || e.k == EK::Str || e.k == EK::Bool || e.k == EK::Nil; };
     if (d.type == "drive") {
         as.call(fns.at("rt_drive_new").label);
         for (auto& e : d.list) {
@@ -287,19 +303,14 @@ void Gen::emitDeclInit(const Stmt& d, int mod, bool global) {
         }
     } else {
         if (d.list.size() > 1) fail(d.pos, "biến " + d.type + " '" + d.name + "' chỉ nhận một giá trị (nhiều giá trị chỉ dùng cho drive)");
+        int code = typeCode(d.type);
         if (d.list.empty()) {
-            if (d.type == "int") as.movRI(EAX, 1);
-            else if (d.type == "float") as.leaData(EAX, floatObj(0));
+            if (code >= 1 && code <= 4) as.movRI(EAX, 1);
+            else if (code == 5) as.movRI(EAX, 2);
+            else if (code == 6) as.leaData(EAX, floatObj(0));
             else as.leaData(EAX, strObj(""));
         } else {
-            const Expr& e = *d.list[0];
-            if (lit(e) && e.k != EK::Nil) {
-                bool ok = (d.type == "int" && e.k == EK::Int) || (d.type == "float" && (e.k == EK::Float || e.k == EK::Int)) ||
-                          (d.type == "string" && e.k == EK::Str);
-                if (!ok) fail(e.pos, "giá trị không khớp kiểu " + d.type + " của biến '" + d.name + "'");
-            }
-            if (d.type == "float" && e.k == EK::Int) as.leaData(EAX, floatObj((double)e.i));
-            else eval(e);
+            emitTyped(d.type, *d.list[0], "biến '" + d.name + "'");
         }
     }
     as.leaData(ECX, off);
@@ -384,6 +395,8 @@ void Gen::emitStmt(const Stmt& s) {
             if (t.k == EK::Var) {
                 eval(*s.e);
                 storeVar(t);
+            } else if (t.k == EK::Field && !isLegacyObj(*t.a[0])) {
+                storeDynField(t, *s.e);
             } else if (t.k == EK::Field) {
                 auto f = objField(t, true);
                 eval(*s.e);
@@ -461,6 +474,7 @@ void Gen::emitStmt(const Stmt& s) {
             as.jmp(cx.loops.back().cont);
             break;
         case SK::Return:
+            if (s.e && cx.retType == "void") fail(s.pos, "hàm void không được trả về giá trị");
             if (s.e) eval(*s.e);
             else as.movRI(EAX, 0);
             as.jmp(cx.retLabel);
@@ -483,9 +497,7 @@ std::vector<uint8_t> generate(const Target& t, Module& rt, std::vector<Module*>&
     auto need = [&](bool has, const char* what) {
         if (!has) reportError(CompileError(Pos{mainMod.id, 1, 1}, std::string("thiếu khối bắt buộc: ") + what));
     };
-    need(mainMod.hasGlobal, "global { }");
-    need(mainMod.hasVar, "var { }");
-    need(mainMod.hasEntry, "entry { }");
+    need(mainMod.hasEntry, "entry { }");  // global và var không bắt buộc, chỉ cần entry
 
     for (auto& f : rt.funcs) g.registerFn(f, -1, true);
     for (Module* m : mods) {
@@ -499,6 +511,7 @@ std::vector<uint8_t> generate(const Target& t, Module& rt, std::vector<Module*>&
                 continue;
             }
             g.vars[k] = g.dataAlloc(g.W);
+            if (int c = typeCode(d->type)) g.offType[g.vars[k]] = c;
         }
         for (auto& d : m->vars) {
             std::string k = std::to_string(m->id) + ":" + d->name;
@@ -507,6 +520,55 @@ std::vector<uint8_t> generate(const Target& t, Module& rt, std::vector<Module*>&
                 continue;
             }
             g.vars[k] = g.dataAlloc(g.W);
+            if (int c = typeCode(d->type)) g.offType[g.vars[k]] = c;
+        }
+        for (auto& c : m->classes) {
+            if (g.classes.count(c.name)) {
+                reportError(CompileError(c.pos, "class '" + c.name + "' bị khai báo hai lần"));
+                continue;
+            }
+            ClassInfo ci;
+            ci.pos = c.pos;
+            ci.name = c.name;
+            ci.mod = m->id;
+            ci.id = (int)g.classList.size() + 1;
+            ci.ctorLabel = g.as.newLabel();
+            std::set<std::string> seenF;
+            for (auto& f : c.fields) {
+                if (!seenF.insert(f.name).second) {
+                    reportError(CompileError(f.pos, "trường '" + f.name + "' bị khai báo hai lần trong class '" + c.name + "'"));
+                    continue;
+                }
+                FieldInfo fi;
+                fi.name = f.name;
+                fi.type = f.type;
+                fi.code = typeCode(f.type);
+                fi.priv = f.priv;
+                fi.def = &f;
+                fi.nameId = g.nameIds.emplace(f.name, (int)g.nameIds.size() + 1).first->second;
+                auto& vis = g.fieldVis[f.name];
+                (f.priv ? vis.second : vis.first) = true;
+                ci.fields.push_back(std::move(fi));
+            }
+            for (auto& md : c.methods) {
+                const std::string& mn = md.fn.name;
+                if (mn == "add" || mn == "rm") {
+                    reportError(CompileError(md.fn.pos, "tên phương thức '" + mn + "' dành riêng cho drive"));
+                    continue;
+                }
+                if (ci.methods.count(mn)) {
+                    reportError(CompileError(md.fn.pos, "phương thức '" + mn + "' bị khai báo hai lần trong class '" + c.name + "'"));
+                    continue;
+                }
+                MethodInfo mi;
+                mi.def = &md.fn;
+                mi.priv = md.priv;
+                mi.key = c.name + "." + mn;
+                ci.methods[mn] = mi;
+                guarded([&] { g.registerFn(md.fn, m->id, false, mi.key, ci.id); });
+            }
+            g.classes[c.name] = std::move(ci);
+            g.classList.push_back(&g.classes[c.name]);
         }
         for (auto& o : m->objs) {
             if (g.objs.count(o.name)) {
@@ -525,11 +587,304 @@ std::vector<uint8_t> generate(const Target& t, Module& rt, std::vector<Module*>&
             g.objs[o.name] = std::move(oi);
         }
     }
+    // kiểu ghi ở hàm / tham số / trường phải là kiểu có sẵn hoặc tên class
+    for (Module* m : mods) {
+        for (auto& f : m->funcs)
+            guarded([&] {
+                g.checkType(f.pos, f.retType);
+                for (auto& t : f.paramTypes) g.checkType(f.pos, t);
+            });
+        for (auto& c : m->classes) {
+            for (auto& f : c.fields) guarded([&] { g.checkType(f.pos, f.type); });
+            for (auto& md : c.methods)
+                guarded([&] {
+                    g.checkType(md.fn.pos, md.fn.retType);
+                    for (auto& t : md.fn.paramTypes) g.checkType(md.fn.pos, t);
+                });
+        }
+    }
     g.emitMain(mainMod, mods);
+    for (ClassInfo* ci : g.classList) g.emitCtor(*ci);
     for (auto& kv : std::map<std::string, FnInfo>(g.fns)) {
         if (!kv.second.defined) throw std::runtime_error("hàm chưa định nghĩa: " + kv.first);
         guarded([&] { g.emitFunction(kv.second, *kv.second.def); });
     }
+    g.emitDispatchers();
     if (!allErrors().empty()) return {};  // có lỗi: không tạo file đầu ra
     return buildImage(t, g.as, g.data);
+}
+
+// ============================ kiểu dữ liệu ============================
+void Gen::checkType(const Pos& p, const std::string& t) {
+    static const std::set<std::string> ok = {"", "int", "float", "string", "drive", "short", "char", "bool", "double", "long",
+                                             "long double", "void", "obj"};
+    if (ok.count(t) || classes.count(t)) return;
+    fail(p, "kiểu dữ liệu không hợp lệ: '" + t + "' (không phải kiểu có sẵn hay tên class)");
+}
+
+// eax = rt_coerce(eax, code): kiểm tra khoảng giá trị / đổi kiểu khi gán vào biến có kiểu
+void Gen::coerceEax(int code) {
+    if (!code) return;
+    as.push(EAX);
+    as.movRI(EAX, code);
+    as.push(EAX);
+    callRt("rt_coerce", 2);
+}
+
+// Giá trị viết thẳng phải khớp kiểu (và nằm trong khoảng của kiểu) ngay lúc biên dịch
+void Gen::litCheck(const std::string& type, const Expr& e, const std::string& what) {
+    if (!(e.k == EK::Int || e.k == EK::Float || e.k == EK::Str || e.k == EK::Bool)) return;
+    int code = typeCode(type);
+    bool ok;
+    if (type == "string") ok = e.k == EK::Str;
+    else if (code >= 1 && code <= 4) ok = e.k == EK::Int;
+    else if (code == 5) ok = e.k == EK::Bool;
+    else if (code == 6) ok = e.k == EK::Float || e.k == EK::Int;
+    else return;  // drive, obj, class: không kiểm tra
+    if (!ok) fail(e.pos, "giá trị không khớp kiểu " + type + " của " + what);
+    if (e.k == EK::Int && code >= 1 && code <= 3) {
+        static const int64_t lo[] = {0, -2147483648LL, -32768, -128}, hi[] = {0, 2147483647LL, 32767, 127};
+        if (e.i < lo[code] || e.i > hi[code])
+            fail(e.pos, "giá trị " + std::to_string(e.i) + " vượt phạm vi của kiểu " + type + " (" + std::to_string(lo[code]) + " .. " +
+                            std::to_string(hi[code]) + ")");
+    }
+}
+
+// Tính giá trị khởi tạo / gán cho một biến hoặc trường có kiểu `type`; kết quả ở eax
+void Gen::emitTyped(const std::string& type, const Expr& e, const std::string& what) {
+    litCheck(type, e, what);
+    int code = typeCode(type);
+    if (code == 6 && e.k == EK::Int) {
+        as.leaData(EAX, floatObj((double)e.i));
+        return;
+    }
+    eval(e);
+    bool skip = e.k == EK::Nil || (code == 6 && e.k == EK::Float) || (code == 5 && e.k == EK::Bool) ||
+                (e.k == EK::Int && code >= 1 && code <= 4 && e.i <= intMax() && e.i >= -intMax() - 1);
+    if (code && !skip) coerceEax(code);
+}
+
+// ============================ class ============================
+// Đối tượng trên heap: [5][id class][số trường] rồi mỗi trường ba từ: [id tên][mã kiểu + 16 nếu private][giá trị]
+const FieldInfo* Gen::thisField(const std::string& name) const {
+    if (cx.cls <= 0 || cx.cls > (int)classList.size() || !cx.slots.count("this")) return nullptr;
+    for (auto& f : classList[cx.cls - 1]->fields)
+        if (f.name == name) return &f;
+    return nullptr;
+}
+
+bool Gen::isLegacyObj(const Expr& base) const { return base.k == EK::Var && objs.count(base.s); }
+
+std::pair<int, int> Gen::dynField(const Expr& e, bool forWrite) {
+    auto v = fieldVis.find(e.s);
+    if (v == fieldVis.end()) fail(e.pos, "không có class nào có trường '" + e.s + "'");
+    bool privileged = cx.isEntry || cx.cls > 0;
+    if (v->second.second && !v->second.first && !privileged)
+        fail(e.pos, "trường private '" + e.s + "' chỉ truy xuất được trong entry hoặc trong phương thức của class");
+    if (forWrite && !privileged) fail(e.pos, "chỉ entry hoặc phương thức của class mới có quyền sửa trường '" + e.s + "'");
+    return {nameIds.at(e.s), privileged ? 1 : 0};
+}
+
+void Gen::evalDynField(const Expr& e) {
+    auto f = dynField(e, false);
+    eval(*e.a[0]);
+    as.push(EAX);
+    as.movRI(EAX, f.first);
+    as.push(EAX);
+    as.movRI(EAX, f.second);
+    as.push(EAX);
+    callRt("rt_getf", 3);
+}
+
+void Gen::storeDynField(const Expr& t, const Expr& value) {
+    auto f = dynField(t, true);
+    eval(*t.a[0]);
+    as.push(EAX);
+    as.movRI(EAX, f.first);
+    as.push(EAX);
+    eval(value);
+    as.push(EAX);
+    as.movRI(EAX, f.second);
+    as.push(EAX);
+    callRt("rt_setf", 4);
+}
+
+void Gen::loadThisField(const FieldInfo& f) {
+    as.load(ECX, EBP, cx.slots.at("this"));
+    as.push(ECX);
+    as.movRI(EAX, f.nameId);
+    as.push(EAX);
+    as.movRI(EAX, 1);
+    as.push(EAX);
+    callRt("rt_getf", 3);
+}
+
+void Gen::storeThisField(const FieldInfo& f) {  // giá trị đang ở eax
+    as.movRR(EDX, EAX);
+    as.load(ECX, EBP, cx.slots.at("this"));
+    as.push(ECX);
+    as.movRI(EAX, f.nameId);
+    as.push(EAX);
+    as.push(EDX);
+    as.movRI(EAX, 1);
+    as.push(EAX);
+    callRt("rt_setf", 4);
+}
+
+// Hàm tạo: tạo đối tượng mới, gán giá trị khởi tạo cho từng trường, ra eax
+void Gen::emitCtor(ClassInfo& ci) {
+    cx = Ctx{};
+    cx.mod = ci.mod;
+    as.bind(ci.ctorLabel);
+    as.push(EBP);
+    as.movRR(EBP, ESP);
+    as.pushI(0);  // [ebp - W] = đối tượng
+    as.movRI(EAX, ci.id);
+    as.push(EAX);
+    as.movRI(EAX, (int64_t)ci.fields.size());
+    as.push(EAX);
+    callRt("rt_inst_alloc", 2);
+    as.store(EBP, -W, EAX);
+    for (size_t i = 0; i < ci.fields.size(); i++) {
+        const FieldInfo& f = ci.fields[i];
+        int32_t base = (int32_t)((3 + 3 * i) * W);
+        guarded([&] {
+            if (f.def->init) {
+                emitTyped(f.type, *f.def->init, "trường '" + f.name + "'");
+            } else if (f.code >= 1 && f.code <= 4) {
+                as.movRI(EAX, 1);
+            } else if (f.code == 5) {
+                as.movRI(EAX, 2);
+            } else if (f.code == 6) {
+                as.leaData(EAX, floatObj(0));
+            } else if (f.type == "string") {
+                as.leaData(EAX, strObj(""));
+            } else if (f.type == "drive") {
+                as.call(fns.at("rt_drive_new").label);
+            } else {
+                as.movRI(EAX, 0);
+            }
+        });
+        as.load(ECX, EBP, -W);
+        as.store(ECX, base + 2 * W, EAX);
+        as.movRI(EAX, f.nameId);
+        as.store(ECX, base, EAX);
+        as.movRI(EAX, f.code + (f.priv ? 16 : 0));
+        as.store(ECX, base + W, EAX);
+    }
+    as.load(EAX, EBP, -W);
+    as.movRR(ESP, EBP);
+    as.pop(EBP);
+    as.ret();
+}
+
+std::vector<const ClassInfo*> Gen::classesWith(const std::string& method, size_t nargs) const {
+    std::vector<const ClassInfo*> out;
+    for (auto* c : classList) {
+        auto m = c->methods.find(method);
+        if (m != c->methods.end() && m->second.def->params.size() == nargs + 1) out.push_back(c);
+    }
+    return out;
+}
+
+int Gen::dispLabel(const std::string& name, size_t nargs) {
+    std::string key = name + "/" + std::to_string(nargs);
+    auto it = dispLabels.find(key);
+    if (it != dispLabels.end()) return it->second;
+    return dispLabels[key] = as.newLabel();
+}
+
+// Bộ điều phối: chọn hàm của class tương ứng với đối tượng (this nằm ở tham số đầu tiên) rồi nhảy tới đó
+void Gen::emitDispatchers() {
+    for (auto& kv : dispLabels) {
+        size_t slash = kv.first.rfind('/');
+        std::string name = kv.first.substr(0, slash);
+        size_t n = (size_t)std::stoul(kv.first.substr(slash + 1));
+        as.bind(kv.second);
+        as.load(EAX, ESP, (int32_t)(W + n * W));
+        as.push(EAX);
+        callRt("rt_inst_class", 1);
+        for (auto* c : classesWith(name, n)) {
+            int next = as.newLabel();
+            as.aluI(A_CMP, EAX, c->id);
+            as.jcc(CC_NE, next);
+            as.jmp(fns.at(c->methods.at(name).key).label);
+            as.bind(next);
+        }
+        as.leaData(EAX, cstr("lỗi: đối tượng không có phương thức '" + name + "'"));
+        as.push(EAX);
+        callRt("rt_die", 1);
+        as.ret();
+    }
+}
+
+// a.Ten(args): gọi phương thức của class mà đối tượng a thuộc về
+void Gen::methodCall(const Expr& e) {
+    size_t n = e.a.size() - 1;
+    auto cs = classesWith(e.s, n);
+    if (cs.empty()) {
+        bool named = false;
+        for (auto* c : classList) named = named || c->methods.count(e.s);
+        if (named) fail(e.pos, "phương thức '" + e.s + "' không có phiên bản nhận " + std::to_string(n) + " tham số");
+        fail(e.pos, "không có phương thức '" + e.s + "' (drive chỉ có add và rm; class chỉ có phương thức đã khai báo)");
+    }
+    bool privileged = cx.isEntry || cx.cls > 0;
+    if (!privileged) {
+        bool anyPub = false;
+        for (auto* c : cs) anyPub = anyPub || !c->methods.at(e.s).priv;
+        if (!anyPub) fail(e.pos, "phương thức private '" + e.s + "' chỉ gọi được trong entry hoặc trong phương thức của class");
+    }
+    eval(*e.a[0]);
+    as.push(EAX);
+    for (size_t i = 1; i < e.a.size(); i++) {
+        eval(*e.a[i]);
+        as.push(EAX);
+    }
+    as.call(dispLabel(e.s, n));
+    as.aluI(A_ADD, ESP, (int32_t)((n + 1) * W));
+}
+
+// Ten(args) khi không có hàm cùng tên: gọi phương thức đó trên MỌI đối tượng đang tồn tại thuộc class có phương thức này
+bool Gen::broadcastCall(const Expr& e) {
+    size_t n = e.a.size();
+    auto cs = classesWith(e.s, n);
+    if (cs.empty()) return false;
+    bool privileged = cx.isEntry || cx.cls > 0;
+    if (!privileged) {
+        bool anyPub = false;
+        for (auto* c : cs) anyPub = anyPub || !c->methods.at(e.s).priv;
+        if (!anyPub) fail(e.pos, "phương thức private '" + e.s + "' chỉ gọi được trong entry hoặc trong phương thức của class");
+    }
+    int top = as.newLabel(), done = as.newLabel(), doCall = as.newLabel(), skip = as.newLabel();
+    as.pushI(0);  // [esp] = chỉ số đối tượng đang xét
+    as.bind(top);
+    as.load(EAX, ESP, 0);
+    as.push(EAX);
+    callRt("rt_inst_at", 1);  // eax = đối tượng hoặc 0 nếu hết
+    as.test(EAX, EAX);
+    as.jcc(CC_E, done);
+    as.push(EAX);  // [esp] = đối tượng (cũng là tham số this), [esp + W] = chỉ số
+    as.load(ECX, EAX, W);
+    for (auto* c : cs) {
+        as.aluI(A_CMP, ECX, c->id);
+        as.jcc(CC_E, doCall);
+    }
+    as.jmp(skip);
+    as.bind(doCall);
+    for (auto& a : e.a) {
+        eval(*a);
+        as.push(EAX);
+    }
+    as.call(dispLabel(e.s, n));
+    if (n) as.aluI(A_ADD, ESP, (int32_t)(n * W));
+    as.bind(skip);
+    as.pop(EAX);
+    as.load(EAX, ESP, 0);
+    as.aluI(A_ADD, EAX, 1);
+    as.store(ESP, 0, EAX);
+    as.jmp(top);
+    as.bind(done);
+    as.aluI(A_ADD, ESP, W);
+    as.movRI(EAX, 0);
+    return true;
 }

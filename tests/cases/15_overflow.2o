@@ -1,0 +1,9 @@
+// gán vượt khoảng giá trị của kiểu: báo lỗi lúc chạy
+global {
+    short s = 32767;
+}
+entry {
+    msg "trước\n";
+    s = s + 1;
+    msg "không tới được\n";
+}

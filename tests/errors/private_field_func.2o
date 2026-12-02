@@ -1,0 +1,12 @@
+// ERROR: trường private 'real_job' chỉ truy xuất được trong entry hoặc trong phương thức của class
+class Nguoi {
+    public { string ten = "Jack"; }
+    private { string real_job = "x"; }
+}
+define string Soi_nguoi_khac(string ten_obj) {
+    return ten_obj.real_job;
+}
+entry {
+    obj a = Nguoi new();
+    Soi_nguoi_khac(a);
+}

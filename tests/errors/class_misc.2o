@@ -1,0 +1,15 @@
+// ERROR: class 'Khong' chưa được khai báo
+// ERROR: không có class nào có trường 'khong_co'
+// ERROR: không có phương thức 'bay' 
+// ERROR: tên phương thức 'add' dành riêng cho drive
+// COUNT: 4
+class Nguoi {
+    public { int tuoi = 1; }
+    public define void add() { }
+}
+entry {
+    obj a = Khong new();
+    obj b = Nguoi new();
+    msg b.khong_co;
+    b.bay();
+}

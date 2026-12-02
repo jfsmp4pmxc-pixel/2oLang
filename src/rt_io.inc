@@ -172,6 +172,7 @@ define rt_tostr(v) {
         if (v == 4) { return rt_cs("true") }
         return rt_cs("false")
     }
+    if (t == 6) { return rt_cs("<object>") }
     w = rt_wordsize()
     n = rt_load(v + w)
     items = rt_load(v + 3 * w)

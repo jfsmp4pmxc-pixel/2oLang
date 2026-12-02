@@ -15,9 +15,13 @@ namespace {
 const std::set<std::string> kKeywords = {
     "global", "var", "entry", "db", "int", "float", "string", "drive", "define", "obj", "public", "private",
     "msg", "if", "else", "while", "break", "continue", "return", "exit", "and", "or", "not", "to", "true",
-    "false", "nil", "len", "element", "random", "input", "system"};
+    "false", "nil", "len", "element", "random", "input", "system", "class", "new", "this", "short", "char", "bool",
+    "double", "long", "void"};
 
-const std::set<std::string> kTypes = {"int", "float", "string", "drive"};
+// kiểu dữ liệu dùng để khai báo biến (long double được ghép từ hai từ)
+const std::set<std::string> kTypes = {"int", "float", "string", "drive", "short", "char", "bool", "double", "long"};
+// từ khoá được phép làm kiểu hàm / kiểu tham số / kiểu trường (ngoài tên class)
+const std::set<std::string> kTypeKw = {"int", "float", "string", "drive", "short", "char", "bool", "double", "long", "void", "obj"};
 const std::set<std::string> kColors = {"black", "red", "green", "yellow", "blue", "magenta", "cyan", "white", "gray"};
 
 // Lệnh hệ thống: đường dẫn sau "system." -> số tham số (viết trong ngoặc)
@@ -135,7 +139,8 @@ struct Parser {
             static const std::set<std::string> noStart = {"global", "var", "entry", "db", "int", "float",
                                                           "string", "drive", "define", "obj", "public", "private",
                                                           "msg", "if", "else", "while", "break", "continue",
-                                                          "return", "exit", "and", "or", "to"};
+                                                          "return", "exit", "and", "or", "to", "new", "class",
+                                                          "short", "char", "bool", "double", "long", "void"};
             return !noStart.count(k.text);
         }
         return false;
@@ -343,6 +348,12 @@ struct Parser {
             next();
             return mk(EK::Nil, ps);
         }
+        if (w == "this") {
+            next();
+            auto e = mk(EK::Var, ps);
+            e->s = "this";
+            return e;
+        }
         if (w == "random") {
             next();
             expectOp("(");
@@ -360,7 +371,10 @@ struct Parser {
             next();
             if (chordAhead()) return parseChord(ps);
             auto e = mk(EK::Input, ps);
-            bool none = isOp(";") || isOp(")") || isOp(",") || isOp("}") || cur().nl || atEof();
+            bool cmpNext = cur().kind == T::Op && (cur().text == "==" || cur().text == "!=" || cur().text == "<" ||
+                                                   cur().text == ">" || cur().text == "<=" || cur().text == ">=");
+            // input > 5 / input == "x": đọc một dòng rồi so sánh
+            bool none = isOp(";") || isOp(")") || isOp(",") || isOp("}") || cmpNext || cur().nl || atEof();
             if (!none) e->a.push_back(parseConcat());
             return e;
         }
@@ -403,6 +417,16 @@ struct Parser {
         }
         if (kKeywords.count(w) && !(rt && w.rfind("rt_", 0) == 0)) err("không mong đợi từ khoá '" + w + "' trong biểu thức");
         next();
+        if (isId("new")) {  // TenClass new()
+            next();
+            if (isOp("(")) {
+                next();
+                expectOp(")");
+            }
+            auto e = mk(EK::New, ps);
+            e->s = w;
+            return e;
+        }
         if (isOp("(")) {  // gọi hàm
             auto e = mk(EK::Call, ps);
             e->s = w;
@@ -426,7 +450,7 @@ struct Parser {
     static bool isStmtStart(const Token& k) {
         static const std::set<std::string> kw = {"msg", "if", "while", "break", "continue", "return", "exit", "db", "int",
                                                  "float", "string", "drive", "define", "obj", "global", "var", "entry",
-                                                 "public", "private"};
+                                                 "public", "private", "class"};
         return k.kind == T::Ident && kw.count(k.text);
     }
     static void note(const CompileError& e) { reportError(e); }
@@ -479,7 +503,7 @@ struct Parser {
                 continue;
             }
             if (depth == 0 && p > st && cur().nl &&
-                (isId("global") || isId("var") || isId("entry") || isId("define") || isId("obj") || isOp("#")))
+                (isId("global") || isId("var") || isId("entry") || isId("define") || isId("obj") || isId("class") || isOp("#")))
                 break;
             next();
         }
@@ -528,6 +552,10 @@ struct Parser {
                 if (w == "db") next();
                 if (cur().kind == T::Ident && kTypes.count(cur().text) && peekTok().kind == T::Ident) next();
                 // phần còn lại được đọc như một phép gán bình thường
+            }
+            if (w == "obj") {  // obj a = TenClass new();
+                if (!(peekTok().kind == T::Ident && isOpAt(2, "="))) err("khai báo đối tượng có dạng: obj ten = TenClass new();");
+                next();  // bỏ 'obj', phần còn lại đọc như một phép gán
             }
             if (w == "input" && isOpAt(1, "=")) {  // input = a;  ->  đọc một dòng vào a (như a = input;)
                 next();
@@ -652,8 +680,12 @@ struct Parser {
             note(CompileError(cur().pos, "trong var phải khai báo bằng db; viết: db int a = 6;"));
         }
         Pos tp = cur().pos;
-        s->type = expectIdent("kiểu dữ liệu (int, float, string, drive)");
+        s->type = expectIdent("kiểu dữ liệu (int, float, string, drive, short, char, bool, double, long, long double)");
         if (!kTypes.count(s->type)) fail(tp, "kiểu dữ liệu không hợp lệ: '" + s->type + "'");
+        if (s->type == "long" && isId("double")) {
+            next();
+            s->type = "long double";
+        }
         s->name = expectName("tên biến");
         if (isOp("=")) {
             next();
@@ -683,6 +715,101 @@ struct Parser {
             }
         }
         next();
+    }
+
+    // ---------------- kiểu, define, class ----------------
+    // Đọc một kiểu (một từ, hoặc "long double"); trả "" nếu token hiện tại không phải kiểu.
+    // Kiểu là từ khoá kiểu hoặc tên class (kiểm tra tên class ở bước sinh mã).
+    std::string parseTypeName() {
+        Pos tp = cur().pos;
+        std::string t = expectIdent("kiểu dữ liệu");
+        if (t == "long" && isId("double")) {
+            next();
+            return "long double";
+        }
+        if (kKeywords.count(t) && !kTypeKw.count(t)) fail(tp, "'" + t + "' không phải là kiểu dữ liệu");
+        return t;
+    }
+    // trước một tên có kiểu: "<kiểu> <tên>" hoặc "long double <tên>"
+    bool typedNameAhead() const {
+        if (cur().kind != T::Ident) return false;
+        if (cur().text == "long" && peekTok().kind == T::Ident && peekTok().text == "double" && peekTok(2).kind == T::Ident) return true;
+        return peekTok().kind == T::Ident;
+    }
+
+    // sau từ khoá 'define': [kiểu hàm] tên(<kiểu> tham_số, ...) { ... }
+    FuncDef parseDefine(Pos ps, bool method) {
+        FuncDef f;
+        f.pos = ps;
+        if (typedNameAhead()) f.retType = parseTypeName();
+        f.name = expectName("tên hàm");
+        expectOp("(");
+        if (!isOp(")")) {
+            while (true) {
+                std::string ty;
+                if (typedNameAhead()) ty = parseTypeName();
+                f.params.push_back(expectName("tên tham số"));
+                f.paramTypes.push_back(ty);
+                if (isOp(",")) next();
+                else break;
+            }
+        }
+        expectOp(")");
+        if (method) {  // tham số ẩn đầu tiên: đối tượng đang gọi
+            f.params.insert(f.params.begin(), "this");
+            f.paramTypes.insert(f.paramTypes.begin(), "");
+        }
+        f.body = parseBlock();
+        return f;
+    }
+
+    void parseClass(Module& m) {
+        ClassDef c;
+        c.pos = next().pos;  // 'class'
+        c.name = expectName("tên class");
+        expectOp("{");
+        while (!isOp("}")) {
+            if (atEof()) err("thiếu '}' đóng class");
+            if (!(isId("public") || isId("private"))) err("trong class mong đợi public { }, private { } hoặc public define ...");
+            bool priv = next().text == "private";
+            if (isId("define")) {
+                Pos dp = next().pos;
+                try {
+                    MethodDef md;
+                    md.priv = priv;
+                    md.fn = parseDefine(dp, true);
+                    c.methods.push_back(std::move(md));
+                } catch (CompileError& e) {
+                    note(e);
+                    syncTop(p);
+                }
+                continue;
+            }
+            expectOp("{");
+            while (!isOp("}")) {
+                if (atEof()) err("thiếu '}' đóng khối");
+                size_t st = p;
+                try {
+                    ObjField f;
+                    f.pos = cur().pos;
+                    f.priv = priv;
+                    if (typedNameAhead()) f.type = parseTypeName();
+                    f.name = expectName("tên trường");
+                    if (isOp("=")) {
+                        next();
+                        f.init = parseExpr();
+                    }
+                    endStmt();
+                    c.fields.push_back(std::move(f));
+                } catch (CompileError& e) {
+                    note(e);
+                    syncStmt(st);
+                }
+            }
+            next();
+        }
+        next();
+        m.classes.push_back(std::move(c));
     }
 
     void parseObj(Module& m) {
@@ -756,24 +883,13 @@ struct Parser {
                 m.entry = parseBlock();
             } else if (isId("define")) {
                 next();
-                FuncDef f;
-                f.pos = ps;
-                f.name = expectName("tên hàm");
-                expectOp("(");
-                if (!isOp(")")) {
-                    while (true) {
-                        f.params.push_back(expectName("tên tham số"));
-                        if (isOp(",")) next();
-                        else break;
-                    }
-                }
-                expectOp(")");
-                f.body = parseBlock();
-                m.funcs.push_back(std::move(f));
+                m.funcs.push_back(parseDefine(ps, false));
             } else if (isId("obj")) {
                 parseObj(m);
+            } else if (isId("class")) {
+                parseClass(m);
             } else {
-                err("ở cấp ngoài cùng chỉ có thể có global, var, define, obj, entry hoặc #import (gặp " + describe(cur()) + ")");
+                err("ở cấp ngoài cùng chỉ có thể có global, var, define, class, obj, entry hoặc #import (gặp " + describe(cur()) + ")");
             }
     }
 

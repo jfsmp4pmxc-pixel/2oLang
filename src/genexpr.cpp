@@ -204,6 +204,7 @@ void Gen::evalCall(const Expr& e) {
     if (cx.raw && evalIntrinsic(e)) return;
     if (!cx.raw && e.s.rfind("rt_", 0) == 0) fail(e.pos, "tên rt_* dành riêng cho runtime");
     auto it = fns.find(e.s);
+    if ((it == fns.end() || !it->second.defined) && broadcastCall(e)) return;
     if (it == fns.end() || !it->second.defined) fail(e.pos, "hàm '" + e.s + "' chưa được định nghĩa");
     if (it->second.arity != e.a.size())
         fail(e.pos, "hàm '" + e.s + "' cần " + std::to_string(it->second.arity) + " tham số nhưng được gọi với " + std::to_string(e.a.size()));
@@ -238,6 +239,10 @@ void Gen::eval(const Expr& e) {
         case EK::Bool: as.movRI(EAX, cx.raw ? e.i : (e.i ? 4 : 2)); return;
         case EK::Var: loadVar(e); return;
         case EK::Field: {
+            if (!isLegacyObj(*e.a[0])) {
+                evalDynField(e);
+                return;
+            }
             auto f = objField(e, false);
             as.leaData(ECX, f.first);
             as.load(EAX, ECX, 0);
@@ -261,7 +266,7 @@ void Gen::eval(const Expr& e) {
                 if (e.a.size() != 2) fail(e.pos, "rm(giá_trị) hoặc rm(số_thứ_tự)");
                 callRtWith("rt_drive_rm", {&recv, e.a[1].get()});
             } else {
-                fail(e.pos, "drive không có phương thức '" + e.s + "' (chỉ có add và rm)");
+                methodCall(e);
             }
             return;
         }
@@ -307,6 +312,16 @@ void Gen::eval(const Expr& e) {
                 as.bind(done);
                 return;
             }
+            auto isInput = [](const Expr& x) { return x.k == EK::Input && x.a.empty(); };
+            if (isInput(*e.a[0]) || isInput(*e.a[1])) {  // input > 5, input == "x": đọc một dòng, chuỗi dạng số so sánh theo số
+                static const std::map<std::string, std::string> ic = {{"==", "rt_ieq"}, {"!=", "rt_ine"}, {"<", "rt_ilt"},
+                                                                      {">", "rt_igt"},  {"<=", "rt_ile"}, {">=", "rt_ige"}};
+                auto it = ic.find(e.s);
+                if (it != ic.end()) {
+                    callRtWith(it->second, {e.a[0].get(), e.a[1].get()});
+                    return;
+                }
+            }
             static const std::map<std::string, std::string> fn = {{"+", "rt_add"}, {"-", "rt_sub"}, {"*", "rt_mul"}, {"/", "rt_div"},
                                                                   {"%", "rt_mod"}, {"^", "rt_pow"}, {"cat", "rt_cat"}, {"==", "rt_eq"},
                                                                   {"!=", "rt_ne"}, {"<", "rt_lt"},  {">", "rt_gt"},   {"<=", "rt_le"},
@@ -349,6 +364,12 @@ void Gen::eval(const Expr& e) {
                 as.push(EAX);
                 callRt("rt_cur_show", 1);
             }
+            return;
+        }
+        case EK::New: {
+            auto c = classes.find(e.s);
+            if (c == classes.end()) fail(e.pos, "class '" + e.s + "' chưa được khai báo");
+            as.call(c->second.ctorLabel);
             return;
         }
         case EK::Chord:

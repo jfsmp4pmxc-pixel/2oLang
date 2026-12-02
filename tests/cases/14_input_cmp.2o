@@ -1,0 +1,8 @@
+// input so sánh được: == != < > <= >=
+entry {
+    if (input > 10) { msg "lớn hơn 10\n"; } else { msg "không lớn hơn 10\n"; }
+    if (input <= 3) { msg "nhỏ hơn hoặc bằng 3\n"; }
+    if (input != "abc") { msg "khác abc\n"; }
+    if (input == "xyz") { msg "đúng xyz\n"; }
+    if (input >= 2.5) { msg "từ 2.5 trở lên\n"; } else { msg "dưới 2.5\n"; }
+}

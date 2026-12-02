@@ -1,0 +1,10 @@
+// ERROR: vượt phạm vi của kiểu short
+// ERROR: vượt phạm vi của kiểu char
+// ERROR: không khớp kiểu bool
+// COUNT: 3
+global {
+    short a = 40000;
+    char b = 200;
+    bool c = 1;
+}
+entry { }

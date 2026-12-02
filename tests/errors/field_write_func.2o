@@ -1,0 +1,4 @@
+// ERROR: chỉ entry hoặc phương thức của class mới có quyền sửa trường 'ten'
+class Nguoi { public { string ten = "Jack"; } }
+define sua(o) { o.ten = "x"; }
+entry { obj a = Nguoi new(); sua(a); }

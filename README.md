@@ -31,7 +31,7 @@ Cần `g++` hỗ trợ C++17 và `make`. CI (`.github/workflows/build.yml`) buil
 
 ## Ngôn ngữ
 
-**File được biên dịch** (file chính) **bắt buộc** có ba khối theo thứ tự tuỳ ý: `global { }`, `var { }`, `entry { }`. File được `#import` thì không bắt buộc khối nào, thường chỉ cần `var { }` kèm các `define`.
+**File được biên dịch** (file chính) **chỉ bắt buộc** có khối `entry { }`; `global { }` và `var { }` muốn dùng thì thêm, thứ tự tuỳ ý. File được `#import` thì không bắt buộc khối nào, thường chỉ cần `var { }` kèm các `define`.
 
 ```
 global {          // biến toàn cục: KHÔNG dùng db
@@ -51,10 +51,25 @@ entry {           // điểm bắt đầu; trong hàm/entry bỏ cả db và ki�
 }
 ```
 
-- `nil` là không có giá trị. `true`/`false` là giá trị logic.
+- `nil` là không có giá trị. `true`/`false` là giá trị logic (kiểu `bool`).
 - Dấu `;` có thể bỏ khi câu lệnh kết thúc bằng xuống dòng.
 - Gán vào tên chưa khai báo trong hàm/entry sẽ tạo biến cục bộ; nếu tên đã có (xem thứ tự tìm biến ở mục *Liên kết*) thì gán vào biến đó. Vì vậy `a = a + 1;` trong entry cộng thêm 1 vào biến `a` đã khai báo.
 - Chú thích: `// ...` và `/* ... */`.
+
+### Kiểu dữ liệu
+
+| Kiểu | Giá trị |
+|---|---|
+| `int` | `-2147483648` .. `2147483647` |
+| `short` | `-32768` .. `32767` |
+| `char` | `-128` .. `127` |
+| `long` | số nguyên cỡ lớn (xem *Giới hạn*: 63 bit trên x86_64, 31 bit trên i386) |
+| `bool` | `true` / `false` |
+| `float`, `double` | số thực, in ra tối đa 15 chữ số thập phân |
+| `long double` | hiện tính như `double` (chưa có độ chính xác cao hơn) |
+| `string`, `drive` | như trước |
+
+Biến khai báo kiểu số (trong `global`, `var`, hoặc trường của `class`) được kiểm tra mỗi lần gán: giá trị viết thẳng sai kiểu hoặc ngoài khoảng thì báo lỗi lúc biên dịch, giá trị tính ra lúc chạy ngoài khoảng thì chương trình dừng với `lỗi: ... vượt phạm vi của kiểu short`. Số thực gán vào biến nguyên bị cắt phần lẻ, số nguyên gán vào biến `float`/`double` thành số thực, giá trị bất kỳ gán vào `bool` thành `true`/`false` theo quy tắc điều kiện. `nil` gán được vào mọi kiểu. Phép so sánh (`== != < > <= >=`) luôn ra `bool`.
 
 ### Toán tử
 
@@ -90,7 +105,49 @@ while () { ... break; ... continue; }   // không điều kiện, thoát bằng 
 while (true) { ... }            // vô điều kiện, KHÔNG dùng break (báo lỗi); dùng exit/return
 ```
 
-### Hàm, đối tượng, drive
+### Hàm, class, đối tượng, drive
+
+Hàm có thể ghi kiểu hàm và kiểu tham số, hoặc viết gọn không kiểu như cũ:
+
+```
+define <kiểu hàm> <tên hàm>(<kiểu> <tham số>, ...) { ... }
+
+define void print(string str) { msg str; }
+define int nhan(int a, int b) { return a * b; }
+define binh_phuong(x) { return x * x; }     // không ghi kiểu vẫn dùng được
+```
+
+Kiểu hàm và kiểu tham số hiện chỉ để ghi chú và được kiểm tra là kiểu hợp lệ (kiểu có sẵn hoặc tên `class`); riêng hàm `void` không được `return` giá trị. Kiểu có sẵn dùng được: `int short char long bool float double long double string drive void obj`.
+
+**class** gồm trường có kiểu và phương thức; `public`/`private` áp cho cả hai. Tạo đối tượng bằng `obj ten = TenClass new();`.
+
+```
+class Nguoi {
+    public {
+        string ten = "Jack";
+        int tuoi = 20;
+    }
+    public define int SinhNhat() {     // trong phương thức dùng thẳng tên trường
+        tuoi = tuoi + 1;
+        return tuoi;
+    }
+    private { string real_job = "that nghiep"; }
+}
+
+entry {
+    obj a = Nguoi new();
+    obj b = Nguoi new();
+    msg a.ten;
+    a.SinhNhat();      // chỉ đối tượng a
+    SinhNhat();        // mọi đối tượng đang có phương thức SinhNhat
+    msg a.real_job;    // entry được đọc trường private
+}
+```
+
+- Trường `private` chỉ truy xuất được trong `entry` và trong phương thức của class; hàm thường đụng vào thì báo lỗi lúc biên dịch. Chỉ `entry` và phương thức của class mới được **sửa** trường.
+- `Ten();` không có đối tượng đứng trước, khi không có hàm thường cùng tên, gọi phương thức đó trên **tất cả** đối tượng hiện có thuộc class có phương thức đó (kết quả là `nil`). Đối số được tính lại ở mỗi đối tượng.
+- Trường có kiểu số được kiểm tra khoảng giá trị mỗi lần gán, giống biến. Phương thức không được đặt tên `add`/`rm` (dành cho drive).
+- `obj Ten { public {...} private {...} }` kiểu cũ (một đối tượng duy nhất, tạo sẵn) vẫn dùng được.
 
 ```
 define binh_phuong(x) { return x * x; }
@@ -118,7 +175,10 @@ ten = input;                  // đọc một dòng, trả về chuỗi
 input ten;                    // đọc một dòng vào biến ten (kết thúc khi gặp enter); chạy lại thì đọc dòng kế tiếp
 input = ten;                  // cách viết khác của dòng trên
 if (input alt + f4) { ... }   // chờ một phím/tổ hợp phím, ra true nếu khớp
+if (input > 10) { ... }       // đọc một dòng rồi so sánh: == != < > <= >=
 ```
+
+`input` đứng trước một phép so sánh thì đọc một dòng rồi so sánh. Khi so với số, dòng nhập dạng số (`15`, `-3`, `2.5`) được so theo giá trị số; không phải số thì phép so sánh cho `false` (riêng `!=` cho `true`). So với chuỗi thì so theo thứ tự chữ.
 
 Phím hỗ trợ: chữ cái, số, `enter esc tab space backspace delete home end up down left right`, `f1`..`f12`, kết hợp với `ctrl`, `alt`, `shift` bằng dấu `+`.
 
@@ -219,7 +279,8 @@ Giá trị lúc chạy là một từ máy: bit thấp bằng 1 là số nguyên
 - **Bộ nhớ:** heap 256 MB cấp phát kiểu bump, **không có bộ thu gom rác**. Vòng lặp tạo hàng chục triệu chuỗi sẽ báo `lỗi: hết bộ nhớ`.
 - **macOS:** Mach-O được sinh theo đúng định dạng (`llvm-objdump` đọc được) nhưng **chưa chạy thử trên máy Mac thật**; job `macos` trong CI sẽ chạy thử. Chỉ x86_64 (Mac Apple Silicon chạy được qua Rosetta nếu hệ điều hành chấp nhận).
 - **Mã máy thô** dùng syscall Linux và cần tự nạp vào bộ nhớ.
-- Chưa có số thực kiểu `float` ngoài dạng `double`, chưa có ép kiểu tự động khi gán (kiểu khai báo chỉ được kiểm tra với giá trị viết thẳng).
+- `float`, `double` và `long double` đều lưu bằng `double` 64 bit (chưa có `float` 32 bit hay `long double` 80 bit thật). `long` rộng bằng số nguyên của nền tảng (63 bit / 31 bit), chưa phải 64 bit đầy đủ trên mọi nền tảng.
+- Phương thức của class được chọn lúc chạy theo lớp của đối tượng; trường được tra theo tên nên truy xuất chậm hơn biến thường. Chưa có hàm khởi tạo có tham số (`new()` không nhận đối số), chưa có kế thừa.
 
 ## Test
 

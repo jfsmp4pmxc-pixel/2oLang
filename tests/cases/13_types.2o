@@ -1,0 +1,41 @@
+// kiểu dữ liệu mới, hàm có kiểu, so sánh trả về bool
+global {
+    short s = 100;
+    char c = -128;
+    long big = 1000000000;
+    double d = 2;
+    bool ok = true;
+}
+
+define int nhan(int a, int b) { return a * b; }
+define void in(string str) { msg str + "\n"; }
+define long double chia(double a, double b) { return a / b; }
+define dem(x) { return x + 1; }   // cách viết cũ vẫn dùng được
+
+entry {
+    in("hello world!!!");
+    msg nhan(6, 7);
+    msg "\n";
+    msg chia(1, 4);
+    msg "\n";
+    msg d;
+    msg "\n";
+    s = s + 100;
+    msg s;
+    msg "\n";
+    c = 127;
+    msg c;
+    msg "\n";
+    big = big + 1;
+    msg big;
+    msg "\n";
+    msg (5 > 3);
+    msg " ";
+    msg (5 == 6);
+    msg " ";
+    ok = 3 > 4;
+    msg ok;
+    msg "\n";
+    msg dem(1);
+    msg "\n";
+}

@@ -1,0 +1,4 @@
+// chỉ cần khối entry, không bắt buộc global / var
+entry {
+    msg "chỉ có entry\n";
+}

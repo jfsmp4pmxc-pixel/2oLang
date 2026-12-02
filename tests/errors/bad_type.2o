@@ -1,0 +1,3 @@
+// ERROR: kiểu dữ liệu không hợp lệ: 'Ma'
+define Ma f(int x) { return x; }
+entry { f(1); }

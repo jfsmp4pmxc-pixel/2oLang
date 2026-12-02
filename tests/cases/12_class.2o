@@ -1,0 +1,42 @@
+// class, new, phương thức, private; global và var không bắt buộc
+class Nguoi {
+    public {
+        string ten = "Jack";
+        int tuoi = 20;
+        string job = "IT";
+        bool family = true;
+    }
+
+    public define int SinhNhat() {
+        tuoi = tuoi + 1;
+        return tuoi;
+    }
+
+    public define void DatTen(string t) {
+        ten = t;
+    }
+
+    private {
+        string real_job = "thuc_ra_la_that_nghiep:))";
+    }
+}
+
+entry {
+    obj a = Nguoi new();
+    obj b = Nguoi new();
+
+    msg a.ten + "\n";
+    msg a.family;
+    msg "\n";
+    msg a.SinhNhat();   // chỉ đối tượng a
+    msg "\n";
+    msg a.tuoi + " " + b.tuoi + "\n";
+    SinhNhat();         // tất cả đối tượng
+    msg a.tuoi + " " + b.tuoi + "\n";
+    b.DatTen("Mike");
+    msg a.ten + " " + b.ten + "\n";
+    msg a.real_job + "\n";   // entry được đọc trường private
+    a.tuoi = 40;
+    msg a.tuoi + "\n";
+    exit 0;
+}

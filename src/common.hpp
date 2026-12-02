@@ -47,7 +47,7 @@ struct Token {
 std::vector<Token> lex(const std::string& src, int fileId);
 
 // ---------------- AST ----------------
-enum class EK { Int, Float, Str, Nil, Bool, Var, Field, Index, Call, Method, Unary, Binary, Random, Input, Chord, List, Sys };
+enum class EK { Int, Float, Str, Nil, Bool, Var, Field, Index, Call, Method, Unary, Binary, Random, Input, Chord, List, Sys, New };
 
 struct Expr;
 using ExprP = std::unique_ptr<Expr>;
@@ -88,13 +88,16 @@ struct Stmt {
 struct FuncDef {
     Pos pos;
     std::string name;
+    std::string retType;                  // "" nếu không ghi kiểu hàm
     std::vector<std::string> params;
+    std::vector<std::string> paramTypes;  // cùng cỡ với params, "" nếu không ghi kiểu
     Block body;
 };
 
 struct ObjField {
     Pos pos;
     std::string name;
+    std::string type;  // "" nếu không ghi kiểu (chỉ có ý nghĩa với class)
     bool priv = false;
     ExprP init;
 };
@@ -103,6 +106,19 @@ struct ObjDef {
     Pos pos;
     std::string name;
     std::vector<ObjField> fields;
+};
+
+// class: trường có kiểu + phương thức (tham số đầu tiên của phương thức là "this" do parser thêm vào)
+struct MethodDef {
+    FuncDef fn;
+    bool priv = false;
+};
+
+struct ClassDef {
+    Pos pos;
+    std::string name;
+    std::vector<ObjField> fields;
+    std::vector<MethodDef> methods;
 };
 
 struct ImportDecl {
@@ -119,6 +135,7 @@ struct Module {
     std::vector<StmtP> globals, vars;
     std::vector<FuncDef> funcs;
     std::vector<ObjDef> objs;
+    std::vector<ClassDef> classes;
     Block entry;
     std::vector<ImportDecl> imports;
     std::vector<int> depIds;  // id các module mà file này #import (Loader điền)
