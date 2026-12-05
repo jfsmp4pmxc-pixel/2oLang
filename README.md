@@ -105,6 +105,20 @@ while () { ... break; ... continue; }   // không điều kiện, thoát bằng 
 while (true) { ... }            // vô điều kiện, KHÔNG dùng break (báo lỗi); dùng exit/return
 ```
 
+#### switch / case
+
+```
+switch (a) {
+    case 1 { msg "một"; }
+    case 2, 3 { msg "hai hoặc ba"; }   // nhiều giá trị cho một nhánh
+    default { msg "khác"; }            // tuỳ chọn
+}
+```
+
+- So sánh bằng `==` (dùng được với số, chuỗi...). Chỉ chạy đúng một nhánh, **không** chạy tiếp sang nhánh sau.
+- `break;` trong `switch` thoát khỏi `switch`; `continue;` thuộc vòng lặp `while` bao ngoài.
+- Biến cục bộ có thể khai báo kiểu C: `var int a = 10;` (trong `entry`/hàm; kiểu chỉ để đọc cho rõ, không kiểm tra).
+
 ### Hàm, class, đối tượng, drive
 
 Hàm có thể ghi kiểu hàm và kiểu tham số, hoặc viết gọn không kiểu như cũ:
@@ -184,6 +198,8 @@ Phím hỗ trợ: chữ cái, số, `enter esc tab space backspace delete home e
 
 `input ten;` (và `ten = input;`) dùng được trong vòng lặp để nhập nhiều dòng liên tiếp. Khi hết dữ liệu (stdin đóng, ví dụ nhập từ file hoặc Ctrl+D) thì `ten` nhận `nil`, so sánh `if (ten == nil)` để thoát vòng lặp. Lưu ý: `input ten;` với `ten` là biến luôn có nghĩa là đọc vào `ten`; muốn so sánh với một chuỗi thì viết `input "help"`.
 
+Nếu dòng nhập **chỉ có chữ số** (có thể có dấu `-` ở đầu, tối đa 18 chữ số trên 64 bit, 9 chữ số trên 32 bit) thì `input` trả về số int, ví dụ nhập `41` thì `a = input; msg a + 1;` in `42`. Dòng có chữ khác (`12x`) vẫn là chuỗi. `input "help"` luôn so sánh dạng chuỗi.
+
 ### Lệnh hệ thống
 
 Nhóm lệnh `system.*` làm việc với console. Lệnh không có tham số viết liền, không cần ngoặc.
@@ -210,6 +226,31 @@ msg "dòng " + system.cursor.pos.y + ", cột " + system.cursor.pos.x + "\n";
 - **`save` / `load` làm việc trên nhật ký đầu ra:** terminal không cho chương trình đọc lại nội dung màn hình, nên 2oLang ghi lại mọi thứ `msg` đã in (kể cả màu), giữ tối đa 1 MB gần nhất. `save` chụp nhật ký đó, `load` in lại bản chụp, `clear` xoá nhật ký. Chữ do chương trình khác hay do người dùng gõ vào không nằm trong nhật ký.
 - **Cần terminal thật:** `clear`, `move`, `hide`, `show` chỉ gửi mã điều khiển khi đầu ra là terminal (không in mã vào file hay ống). `cursor.pos` hỏi terminal bằng mã ANSI và chờ tối đa khoảng 0,2 giây; `size` đọc kích thước cửa sổ. Khi không phải terminal, `pos` và `size` trả `[0, 0]`.
 - `system` là từ khoá, không đặt tên biến hay hàm là `system`.
+
+### File và bộ nhớ
+
+Đọc/ghi file (`system.file.*`):
+
+```
+system.file.write("a.txt", "xin chào\n");   // ghi đè (tạo file nếu chưa có); trả true/false
+system.file.append("a.txt", 42);             // ghi nối thêm vào cuối file
+s = system.file.read("a.txt");               // cả file thành một string; nil nếu không đọc được
+system.file.size("a.txt")                    // số byte, nil nếu không có file
+system.file.exists("a.txt")                  // true/false
+system.file.delete("a.txt")                  // true/false
+```
+
+Bộ nhớ thủ công (song song với bộ nhớ tự động của string/drive, vốn không bao giờ được giải phóng):
+
+```
+p = alloc(16);       // cấp 16 byte (đã xoá về 0), p là một số int
+poke(p, 0, 65);      // ghi byte (0..255) vào vị trí 0
+msg peek(p, 0);      // đọc byte: 65
+free(p);             // trả khối nhớ lại để alloc sau tái sử dụng
+```
+
+`peek`/`poke` kiểm tra chỉ số trong khối; `free` hai lần hoặc con trỏ sai sẽ báo lỗi rõ ràng rồi dừng chương trình.
+Tên `alloc`, `free`, `peek`, `poke` là hàm dựng sẵn; nếu bạn tự `define` cùng tên thì dùng bản của bạn.
 
 ### Liên kết
 

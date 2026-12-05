@@ -16,7 +16,7 @@ const std::set<std::string> kKeywords = {
     "global", "var", "entry", "db", "int", "float", "string", "drive", "define", "obj", "public", "private",
     "msg", "if", "else", "while", "break", "continue", "return", "exit", "and", "or", "not", "to", "true",
     "false", "nil", "len", "element", "random", "input", "system", "class", "new", "this", "short", "char", "bool",
-    "double", "long", "void"};
+    "double", "long", "void", "switch", "case", "default"};
 
 // kiểu dữ liệu dùng để khai báo biến (long double được ghép từ hai từ)
 const std::set<std::string> kTypes = {"int", "float", "string", "drive", "short", "char", "bool", "double", "long"};
@@ -28,7 +28,8 @@ const std::set<std::string> kColors = {"black", "red", "green", "yellow", "blue"
 const std::map<std::string, int> kSys = {
     {"console.clear", 0}, {"console.save", 0}, {"console.load", 0}, {"console.size", 0}, {"console.size.y", 0},
     {"console.size.x", 0}, {"cursor.pos", 0},  {"cursor.pos.y", 0}, {"cursor.pos.x", 0},  {"cursor.move", 2},
-    {"cursor.hide", 0},    {"cursor.show", 0}};
+    {"cursor.hide", 0},    {"cursor.show", 0},   {"file.read", 1},  {"file.write", 2},    {"file.append", 2},
+    {"file.exists", 1},    {"file.delete", 1},   {"file.size", 1}};
 
 // ---- dãy byte của phím tắt (input alt + f4, ...) ----
 const std::set<std::string> kKeyNames = {"enter", "esc", "tab", "space", "backspace", "delete", "home", "end",
@@ -140,7 +141,7 @@ struct Parser {
                                                           "string", "drive", "define", "obj", "public", "private",
                                                           "msg", "if", "else", "while", "break", "continue",
                                                           "return", "exit", "and", "or", "to", "new", "class",
-                                                          "short", "char", "bool", "double", "long", "void"};
+                                                          "short", "char", "bool", "double", "long", "void", "switch", "case", "default"};
             return !noStart.count(k.text);
         }
         return false;
@@ -450,7 +451,7 @@ struct Parser {
     static bool isStmtStart(const Token& k) {
         static const std::set<std::string> kw = {"msg", "if", "while", "break", "continue", "return", "exit", "db", "int",
                                                  "float", "string", "drive", "define", "obj", "global", "var", "entry",
-                                                 "public", "private", "class"};
+                                                 "public", "private", "class", "switch"};
         return k.kind == T::Ident && kw.count(k.text);
     }
     static void note(const CompileError& e) { reportError(e); }
@@ -538,6 +539,67 @@ struct Parser {
         return s;
     }
 
+    int swCounter = 0;
+    // switch (x) { case 1 { ... } case 2, 3 { ... } default { ... } }  ->  gán x vào biến tạm rồi chuỗi if / else if
+    StmtP parseSwitch() {
+        Pos ps = cur().pos;
+        next();
+        expectOp("(");
+        auto subj = parseExpr();
+        expectOp(")");
+        expectOp("{");
+        std::string tmp = "sw#" + std::to_string(++swCounter);
+        auto mkVar = [&](Pos q) {
+            auto v = mk(EK::Var, q);
+            v->s = tmp;
+            return v;
+        };
+        auto outer = mkS(SK::Nested, ps);
+        outer->isSwitch = true;
+        auto asg = mkS(SK::Assign, ps);
+        asg->target = mkVar(ps);
+        asg->e = std::move(subj);
+        outer->body.s.push_back(std::move(asg));
+        auto chain = mkS(SK::If, ps);
+        Block dflt;
+        bool haveDefault = false;
+        while (!isOp("}")) {
+            if (atEof()) err("switch thiếu dấu '}' đóng");
+            Pos cp = cur().pos;
+            if (isId("case")) {
+                next();
+                ExprP cond;
+                while (true) {
+                    Pos vp = cur().pos;
+                    auto v = parseExpr();
+                    auto eq = bin("==", mkVar(vp), std::move(v), vp);
+                    cond = cond ? bin("or", std::move(cond), std::move(eq), vp) : std::move(eq);
+                    if (isOp(",")) next();
+                    else break;
+                }
+                chain->conds.push_back(std::move(cond));
+                chain->blocks.push_back(parseBlock());
+            } else if (isId("default")) {
+                if (haveDefault) fail(cp, "switch có hai nhánh default");
+                haveDefault = true;
+                next();
+                dflt = parseBlock();
+            } else {
+                err("trong switch chỉ có thể có case hoặc default (gặp " + describe(cur()) + ")");
+            }
+        }
+        next();
+        if (!chain->conds.empty()) {
+            if (haveDefault) chain->blocks.push_back(std::move(dflt));
+            outer->body.s.push_back(std::move(chain));
+        } else if (haveDefault) {
+            auto d = mkS(SK::Nested, ps);
+            d->body = std::move(dflt);
+            outer->body.s.push_back(std::move(d));
+        }
+        return outer;
+    }
+
     StmtP parseStmt() {
         Pos ps = cur().pos;
         if (isOp("{")) {
@@ -553,6 +615,25 @@ struct Parser {
                 if (cur().kind == T::Ident && kTypes.count(cur().text) && peekTok().kind == T::Ident) next();
                 // phần còn lại được đọc như một phép gán bình thường
             }
+            if (w == "var" && peekTok().kind == T::Ident && kTypes.count(peekTok().text)) {  // var int a = 10;  (biến cục bộ)
+                next();
+                std::string ty = next().text;
+                if (ty == "long" && isId("double")) next();
+                Pos np = cur().pos;
+                auto tgt = mk(EK::Var, np);
+                tgt->s = expectName("tên biến");
+                auto s = mkS(SK::Assign, ps);
+                s->target = std::move(tgt);
+                if (isOp("=")) {
+                    next();
+                    s->e = parseExpr();
+                } else {
+                    s->e = mk(EK::Nil, ps);
+                }
+                endStmt();
+                return s;
+            }
+            if (w == "switch") return parseSwitch();
             if (w == "obj") {  // obj a = TenClass new();
                 if (!(peekTok().kind == T::Ident && isOpAt(2, "="))) err("khai báo đối tượng có dạng: obj ten = TenClass new();");
                 next();  // bỏ 'obj', phần còn lại đọc như một phép gán

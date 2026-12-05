@@ -378,7 +378,17 @@ void Gen::emitBlock(const Block& b) {
 
 void Gen::emitStmt(const Stmt& s) {
     switch (s.k) {
-        case SK::Nested: emitBlock(s.body); break;
+        case SK::Nested:
+            if (s.isSwitch) {  // break thoát khỏi switch; continue vẫn thuộc vòng lặp bao ngoài (nếu có)
+                int end = as.newLabel();
+                cx.loops.push_back({end, cx.loops.empty() ? -1 : cx.loops.back().cont, false});
+                emitBlock(s.body);
+                cx.loops.pop_back();
+                as.bind(end);
+            } else {
+                emitBlock(s.body);
+            }
+            break;
         case SK::ExprS: eval(*s.e); break;
         case SK::Msg: {
             static const std::map<std::string, int> col = {{"black", 30}, {"red", 31},  {"green", 32}, {"yellow", 33}, {"blue", 34},
@@ -470,7 +480,7 @@ void Gen::emitStmt(const Stmt& s) {
             as.jmp(cx.loops.back().brk);
             break;
         case SK::Continue:
-            if (cx.loops.empty()) fail(s.pos, "'continue' chỉ dùng được trong vòng lặp while");
+            if (cx.loops.empty() || cx.loops.back().cont < 0) fail(s.pos, "'continue' chỉ dùng được trong vòng lặp while");
             as.jmp(cx.loops.back().cont);
             break;
         case SK::Return:

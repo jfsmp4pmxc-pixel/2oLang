@@ -1,0 +1,14 @@
+// alloc / free / peek / poke: bộ nhớ thủ công (string, drive vẫn tự động)
+entry {
+    p = alloc(16);
+    poke(p, 0, 65);
+    poke(p, 1, 300);
+    msg peek(p, 0); msg " "; msg peek(p, 1); msg " "; msg peek(p, 2); msg "\n";
+    free(p);
+    q = alloc(8);
+    msg (q == p); msg "\n";
+    msg peek(q, 0); msg "\n";
+    free(q);
+    s = "tu dong";
+    msg s; msg "\n";
+}

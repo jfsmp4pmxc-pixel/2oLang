@@ -1,0 +1,6 @@
+// ERROR: trong switch chỉ có thể có case hoặc default
+entry {
+    switch (1) {
+        msg "a";
+    }
+}

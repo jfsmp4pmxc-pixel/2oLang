@@ -81,6 +81,7 @@ struct Stmt {
     std::string color;          // Msg
     std::vector<ExprP> conds;   // If: các điều kiện
     std::vector<Block> blocks;  // If: các nhánh (conds.size() hoặc +1 nếu có else)
+    bool isSwitch = false;      // Nested: thân của một switch (break thoát khỏi switch)
     bool whileForever = false;  // while (true): chạy vô điều kiện, không break được
     Block body;                 // While / Nested
 };

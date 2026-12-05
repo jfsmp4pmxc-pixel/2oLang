@@ -1,0 +1,12 @@
+// system.file.*: đọc / ghi / nối thêm / kiểm tra / xoá
+entry {
+    f = "/tmp/2olang_test_file.txt";
+    msg system.file.write(f, "xin chao\n"); msg "\n";
+    system.file.append(f, 42);
+    msg system.file.read(f); msg "\n";
+    msg system.file.size(f); msg "\n";
+    msg system.file.exists(f); msg "\n";
+    msg system.file.delete(f); msg "\n";
+    msg system.file.exists(f); msg "\n";
+    msg system.file.read(f); msg "\n";
+}

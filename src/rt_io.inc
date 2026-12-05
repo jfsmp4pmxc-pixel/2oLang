@@ -642,4 +642,190 @@ define rt_cur_show(f) {
     }
     return 0
 }
+// ===== input: dòng chỉ gồm chữ số (có thể có dấu '-') trả về số int; còn lại trả về chuỗi =====
+define rt_input_val() {
+    s = rt_input_line()
+    if (s == 0) { return 0 }
+    n = rt_slen(s)
+    d = rt_sdata(s)
+    i = 0
+    neg = 0
+    if (n > 0) {
+        if (rt_load8(d) == 45) {
+            neg = 1
+            i = 1
+        }
+    }
+    lim = 9
+    if (rt_wordsize() == 8) { lim = 18 }
+    ok = 1
+    if (n - i < 1) { ok = 0 }
+    if (n - i > lim) { ok = 0 }
+    v = 0
+    j = i
+    while (ok == 1 and j < n) {
+        c = rt_load8(d + j)
+        if (c < 48) { ok = 0 }
+        else {
+            if (c > 57) { ok = 0 }
+            else { v = v * 10 + c - 48 }
+        }
+        j = j + 1
+    }
+    if (ok == 0) { return s }
+    if (neg == 1) { v = 0 - v }
+    return rt_mkint(v)
+}
+
+// ===== bộ nhớ thủ công: alloc / free / peek / poke =====
+// Khối: [kích thước][nhãn] + dữ liệu. Ô 40 = địa chỉ khối đầu tiên, ô 41 = đầu danh sách khối trống.
+// Con trỏ trả về là số int (địa chỉ). Bộ nhớ tự động của string / drive không bị ảnh hưởng.
+define rt_malloc(n) {
+    w = rt_wordsize()
+    n = (n + 15) / 16 * 16
+    if (n == 0) { n = 16 }
+    prev = 0
+    p = rt_load(rt_cell(41))
+    while (p != 0) {
+        if (rt_load(p - 2 * w) >= n) {
+            nxt = rt_load(p)
+            if (prev == 0) { rt_store(rt_cell(41), nxt) }
+            else { rt_store(prev, nxt) }
+            sz = rt_load(p - 2 * w)
+            rt_store(p - w, 123456789)
+            i = 0
+            while (i < sz) {
+                rt_store(p + i, 0)
+                i = i + w
+            }
+            return p
+        }
+        prev = p
+        p = rt_load(p)
+    }
+    b = rt_alloc(n + 2 * w)
+    rt_store(b, n)
+    rt_store(b + w, 123456789)
+    if (rt_load(rt_cell(40)) == 0) { rt_store(rt_cell(40), b) }
+    return b + 2 * w
+}
+
+define rt_blk(p) {
+    w = rt_wordsize()
+    s = rt_load(rt_cell(40))
+    if (s == 0) { return 0 }
+    if (p < s + 2 * w) { return 0 }
+    if (p >= rt_load(rt_cell(0))) { return 0 }
+    if (rt_and(p, 7) != 0) { return 0 }
+    if (rt_load(p - w) != 123456789) { return 0 }
+    return 1
+}
+
+define rt_u_alloc(n) {
+    if (rt_type(n) != 1) { rt_die("lỗi: alloc(n) cần n là số nguyên") }
+    k = (n - 1) / 2
+    if (k < 0) { rt_die("lỗi: alloc(n) cần n >= 0") }
+    return rt_malloc(k) * 2 + 1
+}
+
+define rt_u_free(p) {
+    if (rt_type(p) != 1) { rt_die("lỗi: free(p) cần con trỏ do alloc trả về") }
+    a = (p - 1) / 2
+    if (rt_blk(a) == 0) { rt_die("lỗi: free: con trỏ không hợp lệ hoặc đã được free") }
+    rt_store(a - rt_wordsize(), 987654321)
+    rt_store(a, rt_load(rt_cell(41)))
+    rt_store(rt_cell(41), a)
+    return 0
+}
+
+define rt_u_peek(p, i) {
+    if (rt_type(p) != 1) { rt_die("lỗi: peek(p, i) cần con trỏ do alloc trả về") }
+    if (rt_type(i) != 1) { rt_die("lỗi: peek(p, i) cần i là số nguyên") }
+    a = (p - 1) / 2
+    if (rt_blk(a) == 0) { rt_die("lỗi: peek: con trỏ không hợp lệ hoặc đã được free") }
+    k = (i - 1) / 2
+    if (k < 0) { rt_die("lỗi: peek: chỉ số nằm ngoài khối nhớ") }
+    if (k >= rt_load(a - 2 * rt_wordsize())) { rt_die("lỗi: peek: chỉ số nằm ngoài khối nhớ") }
+    return rt_load8(a + k) * 2 + 1
+}
+
+define rt_u_poke(p, i, v) {
+    if (rt_type(p) != 1) { rt_die("lỗi: poke(p, i, v) cần con trỏ do alloc trả về") }
+    if (rt_type(i) != 1) { rt_die("lỗi: poke(p, i, v) cần i là số nguyên") }
+    if (rt_type(v) != 1) { rt_die("lỗi: poke(p, i, v) cần v là số nguyên (một byte)") }
+    a = (p - 1) / 2
+    if (rt_blk(a) == 0) { rt_die("lỗi: poke: con trỏ không hợp lệ hoặc đã được free") }
+    k = (i - 1) / 2
+    if (k < 0) { rt_die("lỗi: poke: chỉ số nằm ngoài khối nhớ") }
+    if (k >= rt_load(a - 2 * rt_wordsize())) { rt_die("lỗi: poke: chỉ số nằm ngoài khối nhớ") }
+    rt_store8(a + k, rt_and((v - 1) / 2, 255))
+    return v
+}
+
+// ===== file: system.file.* =====
+define rt_fpath(path) {
+    if (rt_type(path) != 3) { rt_die("lỗi: system.file: đường dẫn phải là chuỗi") }
+    return rt_sdata(path)
+}
+
+define rt_f_read(path) {
+    pp = rt_fpath(path)
+    fd = rt_sys(rt_sysno(4), pp, 0, 0)
+    if (fd < 0) { return 0 }
+    sz = rt_sys(rt_sysno(7), fd, 0, 2)
+    if (sz < 0) {
+        rt_sys(rt_sysno(5), fd, 0, 0)
+        return 0
+    }
+    if (sz > 100000000) {
+        rt_sys(rt_sysno(5), fd, 0, 0)
+        return 0
+    }
+    rt_sys(rt_sysno(7), fd, 0, 0)
+    s = rt_strnew(sz)
+    d = rt_sdata(s)
+    n = 0
+    while (n < sz) {
+        r = rt_sys(rt_sysno(0), fd, d + n, sz - n)
+        if (r <= 0) {
+            rt_store(s + rt_wordsize(), n)
+            rt_store8(d + n, 0)
+            sz = n
+        } else { n = n + r }
+    }
+    rt_sys(rt_sysno(5), fd, 0, 0)
+    return s
+}
+
+define rt_f_put(path, v, app) {
+    pp = rt_fpath(path)
+    s = rt_tostr(v)
+    fl = rt_const(8)
+    if (app == 1) { fl = rt_const(9) }
+    fd = rt_sys(rt_sysno(4), pp, fl, 420)
+    if (fd < 0) { return 2 }
+    r = rt_write(fd, rt_sdata(s), rt_slen(s))
+    rt_sys(rt_sysno(5), fd, 0, 0)
+    if (r != 0) { return 2 }
+    return 4
+}
+define rt_f_write(path, v) { return rt_f_put(path, v, 0) }
+define rt_f_append(path, v) { return rt_f_put(path, v, 1) }
+
+define rt_f_exists(path) {
+    return rt_bool(rt_sys(rt_sysno(8), rt_fpath(path), 0, 0) == 0)
+}
+
+define rt_f_delete(path) {
+    return rt_bool(rt_sys(rt_sysno(6), rt_fpath(path), 0, 0) == 0)
+}
+
+define rt_f_size(path) {
+    fd = rt_sys(rt_sysno(4), rt_fpath(path), 0, 0)
+    if (fd < 0) { return 0 }
+    sz = rt_sys(rt_sysno(7), fd, 0, 2)
+    rt_sys(rt_sysno(5), fd, 0, 0)
+    if (sz < 0) { return 0 }
+    return rt_mkint(sz)
+}
 )2o"

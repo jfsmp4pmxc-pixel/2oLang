@@ -100,9 +100,10 @@ bool Gen::evalIntrinsic(const Expr& e) {
     else if (n == "rt_sysno") {  // 0 read, 1 write, 2 exit, 3 ioctl
         argc(1);
         needLiteral(*e.a[0], "mã syscall");
-        static const int lin32[] = {3, 4, 1, 54}, lin64[] = {0, 1, 60, 16}, mac[] = {3, 4, 1, 54};
+        static const int lin32[] = {3, 4, 1, 54, 5, 6, 10, 19, 33}, lin64[] = {0, 1, 60, 16, 2, 3, 87, 8, 21},
+                         mac[] = {3, 4, 1, 54, 5, 6, 10, 199, 33};  // 4 open, 5 close, 6 unlink, 7 lseek, 8 access
         int k = (int)e.a[0]->i;
-        if (k < 0 || k > 3) fail(e.pos, "rt_sysno: mã không hợp lệ");
+        if (k < 0 || k > 8) fail(e.pos, "rt_sysno: mã không hợp lệ");
         as.movRI(EAX, tg.os == OS::MAC ? mac[k] : (tg.bits == 64 ? lin64[k] : lin32[k]));
     } else if (n == "rt_const") {  // hằng số termios
         argc(1);
@@ -115,9 +116,11 @@ bool Gen::evalIntrinsic(const Expr& e) {
                        mac ? 48 : 23,              // 4: offset c_cc[VMIN]
                        mac ? 49 : 22,              // 5: offset c_cc[VTIME]
                        mac ? 0x300 : 0x500,        // 6: ICRNL | IXON (c_iflag, offset 0)
-                       mac ? 0x40087468 : 0x5413};  // 7: TIOCGWINSZ (lấy kích thước cửa sổ)
+                       mac ? 0x40087468 : 0x5413,  // 7: TIOCGWINSZ (lấy kích thước cửa sổ)
+                       mac ? 0x601 : 0x241,        // 8: O_WRONLY | O_CREAT | O_TRUNC
+                       mac ? 0x209 : 0x441};       // 9: O_WRONLY | O_CREAT | O_APPEND
         int k = (int)e.a[0]->i;
-        if (k < 0 || k > 7) fail(e.pos, "rt_const: mã không hợp lệ");
+        if (k < 0 || k > 9) fail(e.pos, "rt_const: mã không hợp lệ");
         as.movRI(EAX, v[k]);
     } else if (n == "rt_and" || n == "rt_or" || n == "rt_xor" || n == "rt_shl" || n == "rt_shr") {
         argc(2);
@@ -204,6 +207,21 @@ void Gen::evalCall(const Expr& e) {
     if (cx.raw && evalIntrinsic(e)) return;
     if (!cx.raw && e.s.rfind("rt_", 0) == 0) fail(e.pos, "tên rt_* dành riêng cho runtime");
     auto it = fns.find(e.s);
+    if (it == fns.end() || !it->second.defined) {  // hàm dựng sẵn: bộ nhớ thủ công (người dùng tự define cùng tên thì dùng bản của họ)
+        static const std::map<std::string, std::pair<std::string, size_t>> mem = {
+            {"alloc", {"rt_u_alloc", 1}}, {"free", {"rt_u_free", 1}}, {"peek", {"rt_u_peek", 2}}, {"poke", {"rt_u_poke", 3}}};
+        auto mi = mem.find(e.s);
+        if (mi != mem.end()) {
+            if (e.a.size() != mi->second.second)
+                fail(e.pos, "hàm '" + e.s + "' cần " + std::to_string(mi->second.second) + " tham số nhưng được gọi với " + std::to_string(e.a.size()));
+            for (auto& a : e.a) {
+                eval(*a);
+                as.push(EAX);
+            }
+            callRt(mi->second.first, (int)e.a.size());
+            return;
+        }
+    }
     if ((it == fns.end() || !it->second.defined) && broadcastCall(e)) return;
     if (it == fns.end() || !it->second.defined) fail(e.pos, "hàm '" + e.s + "' chưa được định nghĩa");
     if (it->second.arity != e.a.size())
@@ -337,7 +355,7 @@ void Gen::eval(const Expr& e) {
             }
             return;
         case EK::Input:
-            if (e.a.empty()) callRt("rt_input_line", 0);
+            if (e.a.empty()) callRt("rt_input_val", 0);
             else callRtWith("rt_input_match", {e.a[0].get()});
             return;
         case EK::Sys: {
@@ -359,7 +377,11 @@ void Gen::eval(const Expr& e) {
                 as.push(EAX);
                 callRt("rt_cur_pos", 1);
             } else if (sp == "cursor.move") callRtWith("rt_cur_move", {e.a[0].get(), e.a[1].get()});
-            else if (sp == "cursor.hide" || sp == "cursor.show") {
+            else if (sp.rfind("file.", 0) == 0) {
+                std::vector<const Expr*> args;
+                for (auto& x : e.a) args.push_back(x.get());
+                callRtWith("rt_f_" + sp.substr(5), args);
+            } else if (sp == "cursor.hide" || sp == "cursor.show") {
                 as.movRI(EAX, sp == "cursor.show" ? 3 : 1);
                 as.push(EAX);
                 callRt("rt_cur_show", 1);

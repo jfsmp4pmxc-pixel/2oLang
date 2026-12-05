@@ -1,0 +1,11 @@
+// input: dòng chỉ có chữ số trả về số int, còn lại là chuỗi
+entry {
+    a = input;
+    msg a + 1; msg "\n";
+    b = input;
+    msg b + 1; msg "\n";
+    c = input;
+    msg c; msg "\n";
+    input d;
+    msg d; msg "\n";
+}

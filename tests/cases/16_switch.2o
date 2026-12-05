@@ -1,0 +1,32 @@
+define void print(string str) {
+    msg str;
+}
+
+entry {
+    var int a = 10;
+
+    switch (a) {
+        case 1 {
+            print("1");
+        }
+
+        case 2 {
+            print("2");
+        }
+        case 10 {
+            print("10\n");
+        }
+    }
+    i = 0;
+    while (i < 5) {
+        i = i + 1;
+        switch (i) {
+            case 1, 2 { msg "low "; }
+            case 3 { continue; }
+            case 4 { msg "four "; break }
+            default { msg "other "; }
+        }
+        msg ".";
+    }
+    msg "\n"
+}

@@ -1,0 +1,7 @@
+// ERROR: switch có hai nhánh default
+entry {
+    switch (1) {
+        default { msg "a"; }
+        default { msg "b"; }
+    }
+}
