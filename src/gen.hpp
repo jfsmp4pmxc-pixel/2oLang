@@ -105,6 +105,11 @@ struct Gen {
     std::map<std::string, int> nameIds;                // tên trường -> id
     std::map<std::string, std::pair<bool, bool>> fieldVis;  // tên trường -> (có public, có private)
     std::map<uint32_t, int> offType;                   // offset data của biến/trường có kiểu -> typeCode
+    uint32_t callerCellOff = 0;                         // ô data: id class của nơi đang gọi phương thức (0 = ngoài class)
+    uint32_t callerCell() {
+        if (!callerCellOff) callerCellOff = dataAlloc(W);
+        return callerCellOff;
+    }
     std::map<std::string, int> dispLabels;             // "tên/số tham số" -> nhãn bộ điều phối phương thức
     std::map<std::string, uint32_t> strPool, cstrPool;
     std::map<uint64_t, uint32_t> floatPool;

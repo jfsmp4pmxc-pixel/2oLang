@@ -218,7 +218,13 @@ void Gen::jumpIfFalse(const Expr& e, int label) {
 
 void Gen::emitSyscall() {
     // eax = số syscall, tham số trong (ebx|edi), (ecx|esi), edx
-    if (tg.os == OS::MAC) {
+    if (tg.os == OS::BARE) {  // không có hạt nhân: "syscall" là hàm rt_bare_sys(số, a, b, c) trong runtime
+        as.push(EAX);
+        as.push(EBX);
+        as.push(ECX);
+        as.push(EDX);
+        callRt("rt_bare_sys", 4);
+    } else if (tg.os == OS::MAC) {
         as.aluI(A_ADD, EAX, 0x2000000);
         as.syscall64();
         int ok = as.newLabel();
@@ -324,12 +330,27 @@ void Gen::emitMain(Module& mainMod, std::vector<Module*>& mods) {
     cx.mod = mainMod.id;
     int startLabel = as.newLabel();
     as.bind(startLabel);  // phải nằm ở byte đầu tiên của code
+    if (tg.os == OS::BARE) {
+        // Bộ nạp Multiboot trao quyền ở chế độ bảo vệ 32 bit, chưa có stack, SSE/FPU chưa bật.
+        as.b(0xFC);                                                      // cld
+        as.b(0x0F); as.b(0x20); as.b(0xC0);                              // mov eax, cr0
+        as.b(0x83); as.b(0xE0); as.b(0xFB);                              // and eax, ~EM
+        as.b(0x83); as.b(0xC8); as.b(0x02);                              // or  eax, MP
+        as.b(0x0F); as.b(0x22); as.b(0xC0);                              // mov cr0, eax
+        as.b(0x0F); as.b(0x20); as.b(0xE0);                              // mov eax, cr4
+        as.b(0x0D); as.d32(0x600);                                       // or  eax, OSFXSR | OSXMMEXCPT
+        as.b(0x0F); as.b(0x22); as.b(0xE0);                              // mov cr4, eax
+        as.b(0xDB); as.b(0xE3);                                          // fninit
+        as.leaData(EAX, HEAP_SENTINEL);
+        as.aluI(A_ADD, EAX, (int32_t)(kBareHeap + kBareStack));          // đỉnh stack = ngay sau heap
+        as.movRR(ESP, EAX);
+    }
     as.movRI(EBP, 0);
     // khởi tạo heap: cell0 = con trỏ, cell1 = giới hạn
     as.leaData(EAX, HEAP_SENTINEL);
     as.leaData(ECX, 0);
     as.store(ECX, 0, EAX);
-    as.aluI(A_ADD, EAX, (int32_t)kHeapSize);
+    as.aluI(A_ADD, EAX, (int32_t)(tg.os == OS::BARE ? kBareHeap : kHeapSize));
     as.store(ECX, 8, EAX);  // ô 1 nằm ở offset 8 trên cả hai kiến trúc
     as.push(EBP);
     as.movRR(EBP, ESP);
@@ -509,7 +530,10 @@ std::vector<uint8_t> generate(const Target& t, Module& rt, std::vector<Module*>&
     };
     need(mainMod.hasEntry, "entry { }");  // global và var không bắt buộc, chỉ cần entry
 
-    for (auto& f : rt.funcs) g.registerFn(f, -1, true);
+    for (auto& f : rt.funcs) {
+        if (f.name.rfind("rt_bare_", 0) == 0 && t.os != OS::BARE) continue;  // phần dành riêng cho i386 trần
+        g.registerFn(f, -1, true);
+    }
     for (Module* m : mods) {
         g.deps[m->id] = m->depIds;
         g.modPath[m->id] = m->path;
@@ -689,10 +713,11 @@ std::pair<int, int> Gen::dynField(const Expr& e, bool forWrite) {
     auto v = fieldVis.find(e.s);
     if (v == fieldVis.end()) fail(e.pos, "không có class nào có trường '" + e.s + "'");
     bool privileged = cx.isEntry || cx.cls > 0;
-    if (v->second.second && !v->second.first && !privileged)
-        fail(e.pos, "trường private '" + e.s + "' chỉ truy xuất được trong entry hoặc trong phương thức của class");
+    // private: chỉ phương thức của CHÍNH class đó (kiểm tra cuối cùng lúc chạy, so id class của đối tượng với cx.cls)
+    if (v->second.second && !v->second.first && cx.cls <= 0)
+        fail(e.pos, "trường private '" + e.s + "' chỉ truy xuất được trong phương thức của chính class đó");
     if (forWrite && !privileged) fail(e.pos, "chỉ entry hoặc phương thức của class mới có quyền sửa trường '" + e.s + "'");
-    return {nameIds.at(e.s), privileged ? 1 : 0};
+    return {nameIds.at(e.s), cx.cls};
 }
 
 void Gen::evalDynField(const Expr& e) {
@@ -724,7 +749,7 @@ void Gen::loadThisField(const FieldInfo& f) {
     as.push(ECX);
     as.movRI(EAX, f.nameId);
     as.push(EAX);
-    as.movRI(EAX, 1);
+    as.movRI(EAX, cx.cls);
     as.push(EAX);
     callRt("rt_getf", 3);
 }
@@ -736,7 +761,7 @@ void Gen::storeThisField(const FieldInfo& f) {  // giá trị đang ở eax
     as.movRI(EAX, f.nameId);
     as.push(EAX);
     as.push(EDX);
-    as.movRI(EAX, 1);
+    as.movRI(EAX, cx.cls);
     as.push(EAX);
     callRt("rt_setf", 4);
 }
@@ -814,14 +839,26 @@ void Gen::emitDispatchers() {
         as.load(EAX, ESP, (int32_t)(W + n * W));
         as.push(EAX);
         callRt("rt_inst_class", 1);
+        int deny = as.newLabel();
         for (auto* c : classesWith(name, n)) {
             int next = as.newLabel();
             as.aluI(A_CMP, EAX, c->id);
             as.jcc(CC_NE, next);
+            if (c->methods.at(name).priv) {  // private: người gọi phải là phương thức của chính class này
+                as.leaData(ECX, callerCell());
+                as.load(ECX, ECX, 0);
+                as.aluI(A_CMP, ECX, c->id);
+                as.jcc(CC_NE, deny);
+            }
             as.jmp(fns.at(c->methods.at(name).key).label);
             as.bind(next);
         }
         as.leaData(EAX, cstr("lỗi: đối tượng không có phương thức '" + name + "'"));
+        as.push(EAX);
+        callRt("rt_die", 1);
+        as.ret();
+        as.bind(deny);
+        as.leaData(EAX, cstr("lỗi: phương thức private '" + name + "' chỉ gọi được trong phương thức của chính class đó"));
         as.push(EAX);
         callRt("rt_die", 1);
         as.ret();
@@ -838,11 +875,10 @@ void Gen::methodCall(const Expr& e) {
         if (named) fail(e.pos, "phương thức '" + e.s + "' không có phiên bản nhận " + std::to_string(n) + " tham số");
         fail(e.pos, "không có phương thức '" + e.s + "' (drive chỉ có add và rm; class chỉ có phương thức đã khai báo)");
     }
-    bool privileged = cx.isEntry || cx.cls > 0;
-    if (!privileged) {
-        bool anyPub = false;
-        for (auto* c : cs) anyPub = anyPub || !c->methods.at(e.s).priv;
-        if (!anyPub) fail(e.pos, "phương thức private '" + e.s + "' chỉ gọi được trong entry hoặc trong phương thức của class");
+    {  // private: chỉ gọi được từ phương thức của chính class đó (lúc chạy, bộ điều phối kiểm tra lại)
+        bool anyOk = false;
+        for (auto* c : cs) anyOk = anyOk || !c->methods.at(e.s).priv || c->id == cx.cls;
+        if (!anyOk) fail(e.pos, "phương thức private '" + e.s + "' chỉ gọi được trong phương thức của chính class đó");
     }
     eval(*e.a[0]);
     as.push(EAX);
@@ -850,6 +886,9 @@ void Gen::methodCall(const Expr& e) {
         eval(*e.a[i]);
         as.push(EAX);
     }
+    as.movRI(EAX, cx.cls);
+    as.leaData(ECX, callerCell());
+    as.store(ECX, 0, EAX);
     as.call(dispLabel(e.s, n));
     as.aluI(A_ADD, ESP, (int32_t)((n + 1) * W));
 }
@@ -859,11 +898,10 @@ bool Gen::broadcastCall(const Expr& e) {
     size_t n = e.a.size();
     auto cs = classesWith(e.s, n);
     if (cs.empty()) return false;
-    bool privileged = cx.isEntry || cx.cls > 0;
-    if (!privileged) {
-        bool anyPub = false;
-        for (auto* c : cs) anyPub = anyPub || !c->methods.at(e.s).priv;
-        if (!anyPub) fail(e.pos, "phương thức private '" + e.s + "' chỉ gọi được trong entry hoặc trong phương thức của class");
+    {  // private: chỉ gọi được từ phương thức của chính class đó (lúc chạy, bộ điều phối kiểm tra lại)
+        bool anyOk = false;
+        for (auto* c : cs) anyOk = anyOk || !c->methods.at(e.s).priv || c->id == cx.cls;
+        if (!anyOk) fail(e.pos, "phương thức private '" + e.s + "' chỉ gọi được trong phương thức của chính class đó");
     }
     int top = as.newLabel(), done = as.newLabel(), doCall = as.newLabel(), skip = as.newLabel();
     as.pushI(0);  // [esp] = chỉ số đối tượng đang xét
@@ -876,6 +914,7 @@ bool Gen::broadcastCall(const Expr& e) {
     as.push(EAX);  // [esp] = đối tượng (cũng là tham số this), [esp + W] = chỉ số
     as.load(ECX, EAX, W);
     for (auto* c : cs) {
+        if (c->methods.at(e.s).priv && c->id != cx.cls) continue;  // private của class khác: bỏ qua đối tượng đó
         as.aluI(A_CMP, ECX, c->id);
         as.jcc(CC_E, doCall);
     }
@@ -885,6 +924,9 @@ bool Gen::broadcastCall(const Expr& e) {
         eval(*a);
         as.push(EAX);
     }
+    as.movRI(EAX, cx.cls);
+    as.leaData(ECX, callerCell());
+    as.store(ECX, 0, EAX);
     as.call(dispLabel(e.s, n));
     if (n) as.aluI(A_ADD, ESP, (int32_t)(n * W));
     as.bind(skip);

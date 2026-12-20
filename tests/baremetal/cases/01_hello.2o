@@ -1,0 +1,6 @@
+entry {
+    msg "Xin chao, OS!\n";
+    a = 6 * 7;
+    msg a; msg "\n";
+    exit 3;
+}

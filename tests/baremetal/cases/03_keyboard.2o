@@ -1,0 +1,10 @@
+entry {
+    msg "Ten ban? ";
+    input ten;
+    msg "Xin chao " + ten + "!\n";
+    n = input;
+    msg n * 2; msg "\n";
+    switch (n) { case 21 { msg "hai muoi mot\n"; } default { msg "khac\n"; } }
+    p = alloc(8); poke(p, 0, 90); msg peek(p, 0); msg "\n"; free(p);
+    exit 0;
+}

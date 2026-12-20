@@ -94,7 +94,25 @@ bool Gen::evalIntrinsic(const Expr& e) {
         as.pop(r1);
         as.pop(EAX);
         emitSyscall();
-    } else if (n == "rt_os") { argc(0); as.movRI(EAX, tg.os == OS::MAC ? 1 : 0); }
+    } else if (n == "rt_os") { argc(0); as.movRI(EAX, tg.os == OS::MAC ? 1 : tg.os == OS::BARE ? 2 : 0); }
+    else if (n == "rt_inb") {  // đọc một byte từ cổng I/O (chỉ i386 trần)
+        argc(1);
+        eval(*e.a[0]);
+        as.movRR(EDX, EAX);
+        as.alu(A_XOR, EAX, EAX);
+        as.b(0xEC);
+    } else if (n == "rt_outb" || n == "rt_outw") {  // ghi byte / word ra cổng I/O
+        argc(2);
+        eval(*e.a[0]);
+        as.push(EAX);
+        eval(*e.a[1]);
+        as.pop(EDX);
+        if (n == "rt_outw") as.b(0x66);
+        as.b(n == "rt_outb" ? 0xEE : 0xEF);
+    } else if (n == "rt_halt") {  // cli; hlt; jmp $-2
+        argc(0);
+        as.b(0xFA); as.b(0xF4); as.b(0xEB); as.b(0xFD);
+    }
     else if (n == "rt_wordsize") { argc(0); as.movRI(EAX, W); }
     else if (n == "rt_intmax") { argc(0); as.movRI(EAX, intMax()); }
     else if (n == "rt_sysno") {  // 0 read, 1 write, 2 exit, 3 ioctl

@@ -87,7 +87,29 @@ std::vector<uint8_t> buildElf32(const Target& t, Asm& as, const std::vector<uint
     return o.v;
 }
 
+// i386 chạy như hệ điều hành: tiêu đề Multiboot (32 byte, địa chỉ tường minh) + code + data.
+// Nạp bằng `qemu-system-i386 -kernel file.bin` hoặc GRUB (`multiboot /file.bin`).
+static std::vector<uint8_t> buildBare(const Target& t, Asm& as, const std::vector<uint8_t>& data) {
+    const uint32_t hdr = 32;
+    uint64_t dataOff = alignUp(hdr + as.code.size(), 16);
+    uint64_t heapAddr = t.org + alignUp(dataOff + data.size(), 4096);
+    as.patchData(t.org + hdr, t.org + dataOff, heapAddr);
+    uint32_t magic = 0x1BADB002u, flags = 0x00010003u;  // bit 0 căn trang, bit 1 thông tin bộ nhớ, bit 16 địa chỉ tường minh
+    Out o;
+    o.u32(magic); o.u32(flags); o.u32(0u - (magic + flags));
+    o.u32((uint32_t)t.org);                                         // header_addr
+    o.u32((uint32_t)t.org);                                         // load_addr (đầu file)
+    o.u32(0);                                                       // load_end_addr: 0 = hết file
+    o.u32((uint32_t)(heapAddr + kBareHeap + kBareStack));           // bss_end_addr: heap + stack được xoá về 0
+    o.u32((uint32_t)(t.org + hdr));                                 // entry_addr
+    o.bytes(as.code);
+    o.padTo(dataOff);
+    o.bytes(data);
+    return o.v;
+}
+
 std::vector<uint8_t> buildFlat(const Target& t, Asm& as, const std::vector<uint8_t>& data) {
+    if (t.os == OS::BARE) return buildBare(t, as, data);
     uint64_t dataOff = alignUp(as.code.size(), 16);
     as.patchData(t.org, t.org + dataOff, t.org + alignUp(dataOff + data.size(), 16));
     Out o;
@@ -159,7 +181,7 @@ bool findTarget(const std::string& nameIn, Target& out) {
     } else if (n == "macos" || n == "mac" || n == "macos-x86-64") {
         t.bits = 64; t.fmt = Fmt::MACHO; t.os = OS::MAC; t.org = 0x100000000ull;
     } else if (n == "i386" || n == "x86" || n == "ma-may-i386") {
-        t.bits = 32; t.fmt = Fmt::FLAT; t.os = OS::LINUX; t.org = 0x08048000;
+        t.bits = 32; t.fmt = Fmt::FLAT; t.os = OS::BARE; t.org = 0x00100000;
     } else if (n == "x86-64" || n == "x86x64" || n == "x64" || n == "amd64" || n == "ma-may-x86-64") {
         t.bits = 64; t.fmt = Fmt::FLAT; t.os = OS::LINUX; t.org = 0x400000;
     } else {

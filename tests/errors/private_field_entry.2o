@@ -1,0 +1,9 @@
+// ERROR: trường private 'real_job' chỉ truy xuất được trong phương thức của chính class đó
+class Nguoi {
+    public { string ten = "Jack"; }
+    private { string real_job = "x"; }
+}
+entry {
+    obj a = Nguoi new();
+    msg a.real_job;
+}

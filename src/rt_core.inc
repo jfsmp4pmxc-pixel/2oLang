@@ -465,11 +465,11 @@ define rt_findf(o, id) {
     return 0
 }
 
-// access: 1 = entry / phương thức của class (được dùng trường private), 0 = nơi khác
+// access: id class của nơi đang truy xuất (0 = ngoài class). Trường private chỉ truy xuất được khi access = class của đối tượng
 define rt_getf(o, id, access) {
     t = rt_findf(o, id)
     w = rt_wordsize()
-    if (access == 0 and rt_load(t + w) >= 16) { rt_die("lỗi: trường private chỉ truy xuất được trong entry hoặc phương thức của class") }
+    if (rt_load(t + w) >= 16 and access != rt_load(o + w)) { rt_die("lỗi: trường private chỉ truy xuất được trong phương thức của chính class đó") }
     return rt_load(t + 2 * w)
 }
 
@@ -477,7 +477,7 @@ define rt_setf(o, id, v, access) {
     t = rt_findf(o, id)
     w = rt_wordsize()
     meta = rt_load(t + w)
-    if (access == 0 and meta >= 16) { rt_die("lỗi: trường private chỉ truy xuất được trong entry hoặc phương thức của class") }
+    if (meta >= 16 and access != rt_load(o + w)) { rt_die("lỗi: trường private chỉ truy xuất được trong phương thức của chính class đó") }
     code = meta
     if (code >= 16) { code = code - 16 }
     if (code > 0) { v = rt_coerce(v, code) }

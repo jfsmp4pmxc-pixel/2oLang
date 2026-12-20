@@ -19,6 +19,22 @@ class Nguoi {
     private {
         string real_job = "thuc_ra_la_that_nghiep:))";
     }
+
+    public define string TietLo() {
+        return real_job;     // phương thức của chính class đọc được private
+    }
+
+    public define string TietLoCua(obj khac) {
+        return khac.real_job;   // đối tượng khác cùng class cũng đọc được
+    }
+
+    private define string BiMat() {
+        return "bi mat";
+    }
+
+    public define string GoiBiMat() {
+        return this.BiMat();
+    }
 }
 
 entry {
@@ -35,7 +51,9 @@ entry {
     msg a.tuoi + " " + b.tuoi + "\n";
     b.DatTen("Mike");
     msg a.ten + " " + b.ten + "\n";
-    msg a.real_job + "\n";   // entry được đọc trường private
+    msg a.TietLo() + "\n";   // private chỉ đọc được qua phương thức của class
+    msg b.TietLoCua(a) + "\n";
+    msg a.GoiBiMat() + "\n";
     a.tuoi = 40;
     msg a.tuoi + "\n";
     exit 0;

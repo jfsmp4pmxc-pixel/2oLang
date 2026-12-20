@@ -828,4 +828,232 @@ define rt_f_size(path) {
     if (sz < 0) { return 0 }
     return rt_mkint(sz)
 }
+// ===== i386 trần (Multiboot): "syscall" là hàm này; chữ ra VGA 80x25 + cổng serial COM1, phím từ PS/2 + COM1 =====
+// Ô: 50 hàng, 51 cột, 52 đã khởi tạo, 53 shift, 54 caps, 55 tiền tố 0xE0, 56 bộ đệm dòng, 57 độ dài dòng, 58 vị trí đọc
+define rt_bare_ser_ok() {
+    return rt_inb(1021) != 255
+}
+
+define rt_bare_ser_put(c) {
+    if (rt_bare_ser_ok() == 0) { return 0 }
+    i = 0
+    while (i < 100000 and rt_and(rt_inb(1021), 32) == 0) { i = i + 1 }
+    rt_outb(1016, c)
+    return 0
+}
+
+define rt_bare_vga_cursor() {
+    pos = rt_load(rt_cell(50)) * 80 + rt_load(rt_cell(51))
+    rt_outb(980, 14)
+    rt_outb(981, pos / 256)
+    rt_outb(980, 15)
+    rt_outb(981, rt_and(pos, 255))
+    return 0
+}
+
+define rt_bare_vga_scroll() {
+    i = 0
+    while (i < 960) {
+        rt_store32(753664 + i * 4, rt_load32(753824 + i * 4))
+        i = i + 1
+    }
+    i = 0
+    while (i < 40) {
+        rt_store32(757504 + i * 4, 119539488)
+        i = i + 1
+    }
+    return 0
+}
+
+define rt_bare_vga_put(c) {
+    row = rt_load(rt_cell(50))
+    col = rt_load(rt_cell(51))
+    if (c == 10) {
+        col = 0
+        row = row + 1
+    } else {
+        if (c == 13) { col = 0 }
+        else {
+            if (c == 8) {
+                if (col > 0) { col = col - 1 }
+            } else {
+                if (c == 9) { col = rt_and(col + 8, 248) }
+                else {
+                    if (c >= 32 and c < 127) {
+                        a = 753664 + (row * 80 + col) * 2
+                        rt_store8(a, c)
+                        rt_store8(a + 1, 7)
+                        col = col + 1
+                    }
+                }
+            }
+        }
+    }
+    if (col >= 80) {
+        col = 0
+        row = row + 1
+    }
+    if (row >= 25) {
+        rt_bare_vga_scroll()
+        row = 24
+    }
+    rt_store(rt_cell(50), row)
+    rt_store(rt_cell(51), col)
+    rt_bare_vga_cursor()
+    return 0
+}
+
+define rt_bare_init() {
+    if (rt_load(rt_cell(52)) == 1) { return 0 }
+    rt_store(rt_cell(52), 1)
+    if (rt_bare_ser_ok() == 1) {
+        rt_outb(1017, 0)
+        rt_outb(1019, 128)
+        rt_outb(1016, 1)
+        rt_outb(1017, 0)
+        rt_outb(1019, 3)
+        rt_outb(1018, 199)
+        rt_outb(1020, 11)
+    }
+    i = 0
+    while (i < 1000) {
+        rt_store32(753664 + i * 4, 119539488)
+        i = i + 1
+    }
+    return 0
+}
+
+define rt_bare_putc(c) {
+    rt_bare_init()
+    if (c == 10) { rt_bare_ser_put(13) }
+    rt_bare_ser_put(c)
+    rt_bare_vga_put(c)
+    return 0
+}
+
+define rt_bare_write(p, n) {
+    i = 0
+    while (i < n) {
+        rt_bare_putc(rt_load8(p + i))
+        i = i + 1
+    }
+    return n
+}
+
+// một ký tự từ bàn phím PS/2 (bảng quét US, set 1) hoặc COM1; chờ (bận) tới khi có
+define rt_bare_getc() {
+    rt_bare_init()
+    while (true) {
+        if (rt_bare_ser_ok() == 1) {
+            if (rt_and(rt_inb(1021), 1) == 1) {
+                c = rt_inb(1016)
+                if (c == 13) { return 10 }
+                if (c == 127) { return 8 }
+                return c
+            }
+        }
+        if (rt_and(rt_inb(100), 1) == 1) {
+            sc = rt_inb(96)
+            if (sc == 224) { rt_store(rt_cell(55), 1) }
+            else {
+                ext = rt_load(rt_cell(55))
+                rt_store(rt_cell(55), 0)
+                if (ext == 0) {
+                    if (sc == 42 or sc == 54) { rt_store(rt_cell(53), 1) }
+                    else {
+                        if (sc == 170 or sc == 182) { rt_store(rt_cell(53), 0) }
+                        else {
+                            if (sc == 58) { rt_store(rt_cell(54), 1 - rt_load(rt_cell(54))) }
+                            else {
+                                if (sc < 58) {
+                                    sh = rt_load(rt_cell(53))
+                                    base = rt_load8("\x01\x1b\x31\x32\x33\x34\x35\x36\x37\x38\x39\x30\x2d\x3d\x08\x09\x71\x77\x65\x72\x74\x79\x75\x69\x6f\x70\x5b\x5d\x0a\x01\x61\x73\x64\x66\x67\x68\x6a\x6b\x6c\x3b\x27\x60\x01\x5c\x7a\x78\x63\x76\x62\x6e\x6d\x2c\x2e\x2f\x01\x2a\x01\x20" + sc)
+                                    ch = base
+                                    if (base >= 97 and base <= 122) {
+                                        up = sh
+                                        if (rt_load(rt_cell(54)) == 1) { up = 1 - up }
+                                        if (up == 1) { ch = base - 32 }
+                                    } else {
+                                        if (sh == 1) { ch = rt_load8("\x01\x1b\x21\x40\x23\x24\x25\x5e\x26\x2a\x28\x29\x5f\x2b\x08\x09\x51\x57\x45\x52\x54\x59\x55\x49\x4f\x50\x7b\x7d\x0a\x01\x41\x53\x44\x46\x47\x48\x4a\x4b\x4c\x22\x3a\x7e\x01\x7c\x5a\x58\x43\x56\x42\x4e\x4d\x3c\x3e\x3f\x01\x2a\x01\x20" + sc) }
+                                    }
+                                    if (ch != 1) { return ch }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return 0
+}
+
+// đọc một dòng (có echo và sửa bằng backspace) vào bộ đệm dòng
+define rt_bare_getline() {
+    buf = rt_load(rt_cell(56))
+    if (buf == 0) {
+        buf = rt_alloc(512)
+        rt_store(rt_cell(56), buf)
+    }
+    n = 0
+    going = 1
+    while (going == 1) {
+        c = rt_bare_getc()
+        if (c == 10) {
+            rt_bare_putc(10)
+            rt_store8(buf + n, 10)
+            n = n + 1
+            going = 0
+        } else {
+            if (c == 8) {
+                if (n > 0) {
+                    n = n - 1
+                    rt_bare_putc(8)
+                    rt_bare_putc(32)
+                    rt_bare_putc(8)
+                }
+            } else {
+                if (c >= 32 and c != 127 and n < 500) {
+                    rt_store8(buf + n, c)
+                    n = n + 1
+                    rt_bare_putc(c)
+                }
+            }
+        }
+    }
+    rt_store(rt_cell(57), n)
+    rt_store(rt_cell(58), 0)
+    return 0
+}
+
+define rt_bare_read(p, n) {
+    if (rt_load(rt_cell(58)) >= rt_load(rt_cell(57))) { rt_bare_getline() }
+    pos = rt_load(rt_cell(58))
+    k = rt_load(rt_cell(57)) - pos
+    if (k > n) { k = n }
+    rt_memcpy(p, rt_load(rt_cell(56)) + pos, k)
+    rt_store(rt_cell(58), pos + k)
+    return k
+}
+
+define rt_bare_exit(code) {
+    txt = "\n[2oLang] chuong trinh da ket thuc, CPU dung.\n"
+    rt_bare_write(txt, rt_cstrlen(txt))
+    rt_outb(244, code)
+    rt_halt()
+    return 0
+}
+
+define rt_bare_sys(no, a, b, c) {
+    if (no == 4) {
+        if (a == 1 or a == 2) { return rt_bare_write(b, c) }
+        return 0 - 9
+    }
+    if (no == 3) {
+        if (a == 0) { return rt_bare_read(b, c) }
+        return 0 - 9
+    }
+    if (no == 1) { rt_bare_exit(a) }
+    return 0 - 38
+}
 )2o"

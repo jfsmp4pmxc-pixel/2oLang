@@ -1,4 +1,4 @@
-// ERROR: trường private 'real_job' chỉ truy xuất được trong entry hoặc trong phương thức của class
+// ERROR: trường private 'real_job' chỉ truy xuất được trong phương thức của chính class đó
 class Nguoi {
     public { string ten = "Jack"; }
     private { string real_job = "x"; }

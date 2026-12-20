@@ -13,7 +13,7 @@
 #include "asm.hpp"
 
 enum class Fmt { ELF, MACHO, FLAT };
-enum class OS { LINUX, MAC };
+enum class OS { LINUX, MAC, BARE };  // BARE: i386 trần (Multiboot), không có hệ điều hành bên dưới
 
 struct Target {
     std::string name;
@@ -32,3 +32,6 @@ std::vector<uint8_t> buildImage(const Target& t, Asm& as, const std::vector<uint
 
 // Kích thước heap (bộ nhớ zero-fill sau vùng data, cấp phát kiểu bump)
 constexpr uint64_t kHeapSize = 256ull * 1024 * 1024;
+// Bản i386 chạy như hệ điều hành: heap và stack nhỏ hơn (nằm ngay sau ảnh, được bộ nạp Multiboot xoá về 0)
+constexpr uint64_t kBareHeap = 16ull * 1024 * 1024;
+constexpr uint64_t kBareStack = 256ull * 1024;

@@ -14,10 +14,26 @@ Trình biên dịch cho ngôn ngữ lập trình **2oLang**: đọc file `.2o` v
 | `Alpine32bits` | ELF32 i386, chạy trên Alpine, Ubuntu và mọi Linux |
 | `Alpine64bits` | ELF64 x86_64, chạy trên Alpine, Ubuntu và mọi Linux |
 | `MacOS` | Mach-O x86_64 (xem mục *Giới hạn*) |
-| `i386` | mã máy thô i386 (flat binary, syscall Linux), nạp tại `0x08048000` |
+| `i386` | **hệ điều hành** i386: flat binary có tiêu đề Multiboot, nạp tại `0x00100000`, tự chạy trên máy trần (xem bên dưới) |
 | `x86_64` | mã máy thô x86_64 (flat binary, syscall Linux), nạp tại `0x400000` |
 
-Mã máy thô nằm liên tục: code, rồi data, rồi 256 MB heap (vùng nhớ này phải ghi được và đã được xoá về 0). Đổi địa chỉ nạp bằng `--org <địa chỉ>`.
+Mã máy thô `x86_64` nằm liên tục: code, rồi data, rồi 256 MB heap (vùng nhớ này phải ghi được và đã được xoá về 0). Đổi địa chỉ nạp bằng `--org <địa chỉ>`.
+
+### i386: chạy như một hệ điều hành
+
+`-t i386` sinh một file `.bin` **không cần hệ điều hành bên dưới**: đầu file là tiêu đề Multiboot, nên bất kỳ bộ nạp Multiboot nào cũng nạp được:
+
+```sh
+./2oLang chuongtrinh.2o -t i386 -o os.bin
+qemu-system-i386 -kernel os.bin                    # cửa sổ VGA + bàn phím
+qemu-system-i386 -kernel os.bin -nographic         # dùng cổng serial ngay trên terminal
+# hoặc GRUB:  menuentry "2oLang" { multiboot /os.bin }
+```
+
+Chương trình tự bật SSE/FPU, đặt stack, rồi chạy. Chữ ra **VGA 80x25 và cổng serial COM1** cùng lúc; `input` đọc **bàn phím PS/2 (bố cục US) và COM1**, có echo và sửa bằng Backspace theo từng dòng. Heap 16 MB.
+`exit n` in một dòng thông báo rồi dừng CPU (ghi `n` vào cổng `0xF4` nên QEMU với `-device isa-debug-exit` thoát được).
+
+Khác với bản Linux: không có file (`system.file.*` trả `nil`/`false`), `msg ..., màu` và `system.console/cursor` không có tác dụng, VGA chỉ hiện ASCII (tiếng Việt có dấu chỉ đi ra serial). Máy này không có QEMU nên `make test` kiểm thử bản `i386` bằng một trình giả lập x86 nhỏ viết sẵn (`tests/baremetal/emu386.py`); chưa thử trên máy thật hay QEMU.
 
 ## Build
 
@@ -154,11 +170,11 @@ entry {
     msg a.ten;
     a.SinhNhat();      // chỉ đối tượng a
     SinhNhat();        // mọi đối tượng đang có phương thức SinhNhat
-    msg a.real_job;    // entry được đọc trường private
+    // msg a.real_job;  // LỖI: private không đọc được từ entry
 }
 ```
 
-- Trường `private` chỉ truy xuất được trong `entry` và trong phương thức của class; hàm thường đụng vào thì báo lỗi lúc biên dịch. Chỉ `entry` và phương thức của class mới được **sửa** trường.
+- Trường và phương thức `private` **chỉ dùng được bên trong phương thức của chính class đó** (kể cả đối tượng khác cùng class, ví dụ `khac.real_job`). `entry`, hàm thường và phương thức của class khác đều bị chặn: lỗi lúc biên dịch khi nhìn thấy rõ, còn lại lỗi lúc chạy. Gọi phương thức private của chính mình trong class viết `this.TenPhuongThuc()`. Trường `public` thì `entry` và phương thức của class được đọc và **sửa**.
 - `Ten();` không có đối tượng đứng trước, khi không có hàm thường cùng tên, gọi phương thức đó trên **tất cả** đối tượng hiện có thuộc class có phương thức đó (kết quả là `nil`). Đối số được tính lại ở mỗi đối tượng.
 - Trường có kiểu số được kiểm tra khoảng giá trị mỗi lần gán, giống biến. Phương thức không được đặt tên `add`/`rm` (dành cho drive).
 - `obj Ten { public {...} private {...} }` kiểu cũ (một đối tượng duy nhất, tạo sẵn) vẫn dùng được.
@@ -170,7 +186,8 @@ obj Mike {
     public  { tuoi = 25; chieu_cao = 181; }
     private { tai_san = 15000; }
 }
-// Mike.tuoi, Mike.tai_san = 99;  -> chỉ entry mới được SỬA trường và truy xuất trường private.
+// Mike.tuoi, Mike.tai_san = 99;  -> chỉ entry mới được SỬA trường; kiểu `obj` cũ này không có phương thức
+// nên chỉ entry đọc được private của nó (quy tắc "chỉ class" áp dụng cho `class`).
 // Hàm khác (ví dụ test()) đụng vào private hoặc sửa trường đều bị báo lỗi lúc biên dịch.
 
 drive(a).add("chanh", 4);   // thêm vào vị trí 4 (bỏ vị trí thì thêm vào cuối)
@@ -319,13 +336,13 @@ Giá trị lúc chạy là một từ máy: bit thấp bằng 1 là số nguyên
 - **Số nguyên:** 63 bit trên x86_64, **31 bit trên i386** (vượt quá thì tự chuyển sang số thực). Ví dụ `20!` ra số nguyên ở 64 bit nhưng ra `2.432902008e+18` ở 32 bit. Số thực từ `1e15` trở lên in dạng khoa học.
 - **Bộ nhớ:** heap 256 MB cấp phát kiểu bump, **không có bộ thu gom rác**. Vòng lặp tạo hàng chục triệu chuỗi sẽ báo `lỗi: hết bộ nhớ`.
 - **macOS:** Mach-O được sinh theo đúng định dạng (`llvm-objdump` đọc được) nhưng **chưa chạy thử trên máy Mac thật**; job `macos` trong CI sẽ chạy thử. Chỉ x86_64 (Mac Apple Silicon chạy được qua Rosetta nếu hệ điều hành chấp nhận).
-- **Mã máy thô** dùng syscall Linux và cần tự nạp vào bộ nhớ.
+- **`x86_64` mã máy thô** dùng syscall Linux và cần tự nạp vào bộ nhớ. **`i386`** là ảnh Multiboot chạy trên máy trần (xem mục trên).
 - `float`, `double` và `long double` đều lưu bằng `double` 64 bit (chưa có `float` 32 bit hay `long double` 80 bit thật). `long` rộng bằng số nguyên của nền tảng (63 bit / 31 bit), chưa phải 64 bit đầy đủ trên mọi nền tảng.
 - Phương thức của class được chọn lúc chạy theo lớp của đối tượng; trường được tra theo tên nên truy xuất chậm hơn biến thường. Chưa có hàm khởi tạo có tham số (`new()` không nhận đối số), chưa có kế thừa.
 
 ## Test
 
-`make test` biên dịch và chạy mọi chương trình trong `tests/cases` (cả 32 và 64 bit) rồi so với `.out`, kiểm tra các thông báo lỗi trong `tests/errors`, và kiểm tra các mục tiêu `i386`, `x86_64`, `MacOS` biên dịch được.
+`make test` biên dịch và chạy mọi chương trình trong `tests/cases` (cả 32 và 64 bit) rồi so với `.out`, kiểm tra các thông báo lỗi trong `tests/errors`, kiểm tra các mục tiêu `x86_64`, `MacOS` biên dịch được, và "boot" thử ảnh `i386` trong trình giả lập x86 (`tests/baremetal`).
 
 ## Giấy phép
 

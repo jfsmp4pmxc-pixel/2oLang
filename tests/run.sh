@@ -64,5 +64,16 @@ else
   echo "  (bỏ qua: máy không có python3)"
 fi
 
+echo "== i386 trần (Multiboot) trong trình giả lập x86"
+if command -v python3 >/dev/null 2>&1; then
+  bareout=$(python3 tests/baremetal/run_bare.py "$C" "$OUT" 2>&1); barecode=$?
+  echo "$bareout" | grep -E "^  (ok|FAIL)"
+  pass=$((pass + $(echo "$bareout" | grep -c "^  ok")))
+  fail=$((fail + $(echo "$bareout" | grep -c "^  FAIL")))
+  if [ $barecode != 0 ] && ! echo "$bareout" | grep -q "^  FAIL"; then bad "bare: $(echo "$bareout" | tail -1)"; fi
+else
+  echo "  (bỏ qua: máy không có python3)"
+fi
+
 echo; echo "đạt: $pass, hỏng: $fail"
 [ "$fail" = 0 ]

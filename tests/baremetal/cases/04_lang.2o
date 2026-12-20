@@ -1,0 +1,18 @@
+// class, private chỉ trong class, switch, drive, string, vòng lặp: chạy trên i386 trần
+class Ngan {
+    public { int so = 5; }
+    private { int mat = 99; }
+    public define int Mat() { return mat; }
+}
+entry {
+    obj a = Ngan new();
+    msg a.Mat(); msg " "; msg a.so; msg "\n";
+    d = [1, 2, 3];
+    i = 1; tong = 0;
+    while (i <= len(d)) { tong = tong + d[i]; i = i + 1; }
+    msg "tong=" + tong + "\n";
+    switch (tong) { case 6 { msg "sau\n"; } default { msg "?\n"; } }
+    s = "abc" + "def";
+    msg s + " " + len(s) + "\n";
+    exit;
+}
