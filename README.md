@@ -177,6 +177,38 @@ entry {
 - Trường và phương thức `private` **chỉ dùng được bên trong phương thức của chính class đó** (kể cả đối tượng khác cùng class, ví dụ `khac.real_job`). `entry`, hàm thường và phương thức của class khác đều bị chặn: lỗi lúc biên dịch khi nhìn thấy rõ, còn lại lỗi lúc chạy. Gọi phương thức private của chính mình trong class viết `this.TenPhuongThuc()`. Trường `public` thì `entry` và phương thức của class được đọc và **sửa**.
 - `Ten();` không có đối tượng đứng trước, khi không có hàm thường cùng tên, gọi phương thức đó trên **tất cả** đối tượng hiện có thuộc class có phương thức đó (kết quả là `nil`). Đối số được tính lại ở mỗi đối tượng.
 - Trường có kiểu số được kiểm tra khoảng giá trị mỗi lần gán, giống biến. Phương thức không được đặt tên `add`/`rm` (dành cho drive).
+#### protected, nhóm trong class và khối gom code
+
+```
+class Test {
+    protected { int protect = 69; }          // protected: như private ở ranh giới class, nhưng nhóm con dùng được
+
+    .Test2 {                                 // nhóm (lồng nhau được): gọi bằng đường dẫn obj.Test2.Test3.ham()
+        .Test3 {
+            public define void ban() {
+                one();                       // OK: one là protected ở gốc class
+                // two();                    // LỖI: two nằm ở nhóm ngoài và không phải protected
+            }
+            public define void three() { msg "three\n"; }
+        }
+        public define void two() { one(); }
+        protected define void hi() { msg protect; }   // trường protected của gốc class
+    }
+
+    protected define void one() { msg "hello\n"; }   // mọi nhóm đều gọi được
+}
+
+entry {
+    obj test = Test new();
+    test.Test2.Test3.three();
+}
+```
+
+- Quy tắc: bên trong một nhóm, `ten()` / `ten` chỉ thấy thứ của **chính nhóm đó** và thứ `protected` của các nhóm ngoài (kể cả gốc class). Từ ngoài thì đi vào trong bằng đường dẫn (`test.Test2.two()`), chỉ vào được `public`.
+- `ten()` trong phương thức gọi phương thức của chính đối tượng này (không còn là "gọi mọi đối tượng" như ở `entry`).
+- `protected` chặn ở ranh giới class giống `private` (entry và class khác không dùng được); khác nhau ở chỗ nhóm con được dùng. Kiểm tra nhóm là lúc biên dịch với tên viết thẳng; ranh giới class kiểm tra cả lúc chạy.
+- **Khối gom code** `.ten { ... }` ở cấp ngoài cùng (không đặt trong class hay nhóm): chỉ để dọn code, tên tuỳ ý, trùng tên hoặc lồng nhau đều được. Bên trong viết `define`, `class`, `obj`... như bình thường và gọi thẳng (`total(1, 1)`), không cần tiền tố.
+
 - `obj Ten { public {...} private {...} }` kiểu cũ (một đối tượng duy nhất, tạo sẵn) vẫn dùng được.
 
 ```

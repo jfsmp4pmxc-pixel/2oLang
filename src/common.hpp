@@ -99,7 +99,10 @@ struct ObjField {
     Pos pos;
     std::string name;
     std::string type;  // "" nếu không ghi kiểu (chỉ có ý nghĩa với class)
-    bool priv = false;
+    bool priv = false;  // private HOẶC protected (cả hai đều chặn ở ranh giới class)
+    int access = 0;     // 0 public, 1 private, 2 protected
+    std::string scope;  // nhóm chứa nó, ví dụ "Test2.Test3" ("" = gốc class); name là tên đầy đủ "Test2.Test3.ten"
+    std::string bare;   // tên không có nhóm
     ExprP init;
 };
 
@@ -111,8 +114,10 @@ struct ObjDef {
 
 // class: trường có kiểu + phương thức (tham số đầu tiên của phương thức là "this" do parser thêm vào)
 struct MethodDef {
-    FuncDef fn;
-    bool priv = false;
+    FuncDef fn;  // fn.name là tên đầy đủ kèm nhóm: "Test2.Test3.ban"
+    bool priv = false;  // private HOẶC protected
+    int access = 0;     // 0 public, 1 private, 2 protected
+    std::string scope, bare;
 };
 
 struct ClassDef {
@@ -120,6 +125,7 @@ struct ClassDef {
     std::string name;
     std::vector<ObjField> fields;
     std::vector<MethodDef> methods;
+    std::vector<std::string> groups;  // tên mọi nhóm .Ten { } trong class (để gỡ đường dẫn obj.A.B.x)
 };
 
 struct ImportDecl {

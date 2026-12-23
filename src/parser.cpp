@@ -16,7 +16,7 @@ const std::set<std::string> kKeywords = {
     "global", "var", "entry", "db", "int", "float", "string", "drive", "define", "obj", "public", "private",
     "msg", "if", "else", "while", "break", "continue", "return", "exit", "and", "or", "not", "to", "true",
     "false", "nil", "len", "element", "random", "input", "system", "class", "new", "this", "short", "char", "bool",
-    "double", "long", "void", "switch", "case", "default"};
+    "double", "long", "void", "switch", "case", "default", "protected"};
 
 // kiểu dữ liệu dùng để khai báo biến (long double được ghép từ hai từ)
 const std::set<std::string> kTypes = {"int", "float", "string", "drive", "short", "char", "bool", "double", "long"};
@@ -844,21 +844,34 @@ struct Parser {
         return f;
     }
 
-    void parseClass(Module& m) {
-        ClassDef c;
-        c.pos = next().pos;  // 'class'
-        c.name = expectName("tên class");
-        expectOp("{");
+    // Thân class (hoặc thân một nhóm .Ten { } lồng nhau): public/private/protected { trường } hoặc ... define ..., hoặc nhóm con
+    void parseClassBody(ClassDef& c, const std::string& scope) {
         while (!isOp("}")) {
             if (atEof()) err("thiếu '}' đóng class");
-            if (!(isId("public") || isId("private"))) err("trong class mong đợi public { }, private { } hoặc public define ...");
-            bool priv = next().text == "private";
+            if (isOp(".") && peekTok().kind == T::Ident) {  // nhóm: .Ten { ... }
+                next();
+                std::string g = expectName("tên nhóm");
+                expectOp("{");
+                c.groups.push_back(g);
+                parseClassBody(c, scope.empty() ? g : scope + "." + g);
+                continue;
+            }
+            if (!(isId("public") || isId("private") || isId("protected")))
+                err("trong class mong đợi public { }, private { }, protected { }, public define ... hoặc nhóm .Ten { }");
+            std::string kw = next().text;
+            int access = kw == "public" ? 0 : kw == "private" ? 1 : 2;
+            bool priv = access != 0;
+            auto qual = [&](const std::string& nm) { return scope.empty() ? nm : scope + "." + nm; };
             if (isId("define")) {
                 Pos dp = next().pos;
                 try {
                     MethodDef md;
                     md.priv = priv;
+                    md.access = access;
+                    md.scope = scope;
                     md.fn = parseDefine(dp, true);
+                    md.bare = md.fn.name;
+                    md.fn.name = qual(md.bare);
                     c.methods.push_back(std::move(md));
                 } catch (CompileError& e) {
                     note(e);
@@ -874,8 +887,11 @@ struct Parser {
                     ObjField f;
                     f.pos = cur().pos;
                     f.priv = priv;
+                    f.access = access;
+                    f.scope = scope;
                     if (typedNameAhead()) f.type = parseTypeName();
-                    f.name = expectName("tên trường");
+                    f.bare = expectName("tên trường");
+                    f.name = qual(f.bare);
                     if (isOp("=")) {
                         next();
                         f.init = parseExpr();
@@ -890,6 +906,14 @@ struct Parser {
             next();
         }
         next();
+    }
+
+    void parseClass(Module& m) {
+        ClassDef c;
+        c.pos = next().pos;  // 'class'
+        c.name = expectName("tên class");
+        expectOp("{");
+        parseClassBody(c, "");
         m.classes.push_back(std::move(c));
     }
 
@@ -965,12 +989,27 @@ struct Parser {
             } else if (isId("define")) {
                 next();
                 m.funcs.push_back(parseDefine(ps, false));
+            } else if (isOp(".") && peekTok().kind == T::Ident) {  // khối .ten { ... }: chỉ để gom code cho gọn
+                next();
+                next();
+                expectOp("{");
+                while (!isOp("}")) {
+                    if (atEof()) err("thiếu '}' đóng khối");
+                    size_t st = p;
+                    try {
+                        parseTop(m);
+                    } catch (CompileError& e) {
+                        note(e);
+                        syncTop(st);
+                    }
+                }
+                next();
             } else if (isId("obj")) {
                 parseObj(m);
             } else if (isId("class")) {
                 parseClass(m);
             } else {
-                err("ở cấp ngoài cùng chỉ có thể có global, var, define, class, obj, entry hoặc #import (gặp " + describe(cur()) + ")");
+                err("ở cấp ngoài cùng chỉ có thể có global, var, define, class, obj, entry, khối .ten { } hoặc #import (gặp " + describe(cur()) + ")");
             }
     }
 

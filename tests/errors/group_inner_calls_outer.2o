@@ -1,0 +1,12 @@
+// ERROR: hàm 'two' nằm ở nhóm ngoài 'Test2' và không phải protected nên không gọi được trong nhóm 'Test2.Test3'
+class Test {
+    .Test2 {
+        .Test3 {
+            public define void ban() {
+                two();
+            }
+        }
+        public define void two() { }
+    }
+}
+entry { obj t = Test new(); t.Test2.Test3.ban(); }

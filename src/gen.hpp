@@ -35,6 +35,7 @@ inline int typeCode(const std::string& t) {
 }
 
 struct FnInfo {
+    std::string scope;  // phương thức nằm trong nhóm nào ("" = gốc class)
     int cls = 0;  // id class nếu là phương thức, 0 nếu không
     int label = -1;
     size_t arity = 0;
@@ -54,13 +55,17 @@ struct FieldInfo {
     std::string name, type;
     int nameId = 0;  // id duy nhất của tên trường (chung cho mọi class)
     int code = 0;
-    bool priv = false;
+    bool priv = false;  // private hoặc protected (chặn ở ranh giới class)
+    bool prot = false;  // protected: nhóm con dùng được
+    std::string scope, bare;
     const ObjField* def = nullptr;
 };
 
 struct MethodInfo {
     const FuncDef* def = nullptr;
     bool priv = false;
+    bool prot = false;
+    std::string scope, bare;
     std::string key;  // khoá trong Gen::fns: "Class.method"
 };
 
@@ -81,6 +86,7 @@ struct LoopCtx {
 
 struct Ctx {
     bool raw = false;
+    std::string scope;  // trong phương thức: nhóm hiện tại ("" = gốc class)
     bool isEntry = false;
     int mod = 0;
     std::map<std::string, int32_t> slots;  // tên -> offset so với ebp
@@ -127,7 +133,7 @@ struct Gen {
 
     // ---- hàm / biến ----
     int fnLabel(const std::string& name);
-    void registerFn(const FuncDef& f, int mod, bool raw, const std::string& key = "", int cls = 0);
+    void registerFn(const FuncDef& f, int mod, bool raw, const std::string& key = "", int cls = 0, const std::string& scope = "");
     // 0: không thấy, 1: thấy, 2: mơ hồ (nhiều file import cùng khai báo tên đó; ambig = danh sách file)
     int resolveVar(const std::string& name, int32_t& off, bool& local, std::string* ambig = nullptr) const;
     void loadVar(const Expr& e);
@@ -156,9 +162,13 @@ struct Gen {
     void coerceEax(int code);
     void litCheck(const std::string& type, const Expr& e, const std::string& what);
     void emitTyped(const std::string& type, const Expr& e, const std::string& what);
-    const FieldInfo* thisField(const std::string& name) const;
+    const FieldInfo* thisField(const std::string& name, const Pos* pos = nullptr) const;
+    std::set<std::string> groupNames;  // mọi tên nhóm .Ten { } của các class
+    const Expr* stripGroups(const Expr& e, std::string& qname) const;  // obj.A.B.x -> (obj, "A.B.x")
+    bool selfCall(const Expr& e);  // ten(...) trong phương thức: gọi phương thức cùng class theo quy tắc nhóm
     bool isLegacyObj(const Expr& base) const;
-    std::pair<int, int> dynField(const Expr& e, bool forWrite);  // (nameId, quyền truy cập)
+    struct DynF { int nameId, access; const Expr* base; };
+    DynF dynField(const Expr& e, bool forWrite);  // (nameId, quyền truy cập, biểu thức đối tượng)
     void evalDynField(const Expr& e);
     void storeDynField(const Expr& target, const Expr& value);
     void loadThisField(const FieldInfo& f);

@@ -1,0 +1,8 @@
+// ERROR: 'x' nằm ở nhóm ngoài (gốc class) và không phải protected nên không dùng được trong nhóm 'G'
+class Test {
+    public { int x = 1; }
+    .G {
+        public define int lay() { return x; }
+    }
+}
+entry { obj t = Test new(); t.G.lay(); }

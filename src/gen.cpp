@@ -71,7 +71,7 @@ int Gen::fnLabel(const std::string& name) {
     return f.label;
 }
 
-void Gen::registerFn(const FuncDef& f, int mod, bool raw, const std::string& key, int cls) {
+void Gen::registerFn(const FuncDef& f, int mod, bool raw, const std::string& key, int cls, const std::string& scope) {
     const std::string nm = key.empty() ? f.name : key;
     if (!raw && f.name.rfind("rt_", 0) == 0) fail(f.pos, "tên hàm '" + f.name + "' bắt đầu bằng rt_ là phần dành riêng cho runtime");
     auto it = fns.find(nm);
@@ -80,6 +80,7 @@ void Gen::registerFn(const FuncDef& f, int mod, bool raw, const std::string& key
     FnInfo& fi = fns[nm];
     fnLabel(nm);
     fi.cls = cls;
+    fi.scope = scope;
     fi.arity = f.params.size();
     fi.raw = raw;
     fi.defined = true;
@@ -133,7 +134,7 @@ int Gen::resolveVar(const std::string& name, int32_t& off, bool& local, std::str
 
 void Gen::loadVar(const Expr& e) {
     if (!cx.slots.count(e.s))
-        if (const FieldInfo* tf = thisField(e.s)) {
+        if (const FieldInfo* tf = thisField(e.s, &e.pos)) {
             loadThisField(*tf);
             return;
         }
@@ -156,7 +157,7 @@ void Gen::loadVar(const Expr& e) {
 
 void Gen::storeVar(const Expr& e) {  // giá trị đang ở eax
     if (!cx.slots.count(e.s))
-        if (const FieldInfo* tf = thisField(e.s)) {
+        if (const FieldInfo* tf = thisField(e.s, &e.pos)) {
             storeThisField(*tf);
             return;
         }
@@ -260,6 +261,7 @@ void Gen::emitFunction(const FnInfo& fi, const FuncDef& f) {
     cx.raw = fi.raw;
     cx.mod = fi.mod;
     cx.cls = fi.cls;
+    cx.scope = fi.scope;
     cx.retType = f.retType;
     size_t n = f.params.size();
     for (size_t j = 0; j < n; j++) {
@@ -568,6 +570,7 @@ std::vector<uint8_t> generate(const Target& t, Module& rt, std::vector<Module*>&
             ci.id = (int)g.classList.size() + 1;
             ci.ctorLabel = g.as.newLabel();
             std::set<std::string> seenF;
+            for (auto& gn : c.groups) g.groupNames.insert(gn);
             for (auto& f : c.fields) {
                 if (!seenF.insert(f.name).second) {
                     reportError(CompileError(f.pos, "trường '" + f.name + "' bị khai báo hai lần trong class '" + c.name + "'"));
@@ -578,6 +581,9 @@ std::vector<uint8_t> generate(const Target& t, Module& rt, std::vector<Module*>&
                 fi.type = f.type;
                 fi.code = typeCode(f.type);
                 fi.priv = f.priv;
+                fi.prot = f.access == 2;
+                fi.scope = f.scope;
+                fi.bare = f.bare;
                 fi.def = &f;
                 fi.nameId = g.nameIds.emplace(f.name, (int)g.nameIds.size() + 1).first->second;
                 auto& vis = g.fieldVis[f.name];
@@ -586,7 +592,7 @@ std::vector<uint8_t> generate(const Target& t, Module& rt, std::vector<Module*>&
             }
             for (auto& md : c.methods) {
                 const std::string& mn = md.fn.name;
-                if (mn == "add" || mn == "rm") {
+                if (md.bare == "add" || md.bare == "rm") {
                     reportError(CompileError(md.fn.pos, "tên phương thức '" + mn + "' dành riêng cho drive"));
                     continue;
                 }
@@ -597,9 +603,12 @@ std::vector<uint8_t> generate(const Target& t, Module& rt, std::vector<Module*>&
                 MethodInfo mi;
                 mi.def = &md.fn;
                 mi.priv = md.priv;
+                mi.prot = md.access == 2;
+                mi.scope = md.scope;
+                mi.bare = md.bare;
                 mi.key = c.name + "." + mn;
                 ci.methods[mn] = mi;
-                guarded([&] { g.registerFn(md.fn, m->id, false, mi.key, ci.id); });
+                guarded([&] { g.registerFn(md.fn, m->id, false, mi.key, ci.id, md.scope); });
             }
             g.classes[c.name] = std::move(ci);
             g.classList.push_back(&g.classes[c.name]);
@@ -700,46 +709,115 @@ void Gen::emitTyped(const std::string& type, const Expr& e, const std::string& w
 
 // ============================ class ============================
 // Đối tượng trên heap: [5][id class][số trường] rồi mỗi trường ba từ: [id tên][mã kiểu + 16 nếu private][giá trị]
-const FieldInfo* Gen::thisField(const std::string& name) const {
+static std::string parentScope(const std::string& s) {
+    size_t k = s.rfind('.');
+    return k == std::string::npos ? "" : s.substr(0, k);
+}
+
+// Trường đang dùng trong phương thức: tìm ở nhóm hiện tại, rồi lên các nhóm ngoài; nhóm ngoài chỉ cho dùng trường protected.
+const FieldInfo* Gen::thisField(const std::string& name, const Pos* pos) const {
     if (cx.cls <= 0 || cx.cls > (int)classList.size() || !cx.slots.count("this")) return nullptr;
-    for (auto& f : classList[cx.cls - 1]->fields)
-        if (f.name == name) return &f;
+    const ClassInfo& cl = *classList[cx.cls - 1];
+    std::string sc = cx.scope;
+    bool own = true;
+    const FieldInfo* denied = nullptr;
+    while (true) {
+        for (auto& f : cl.fields)
+            if (f.scope == sc && f.bare == name) {
+                if (own || f.prot) return &f;
+                denied = &f;
+            }
+        if (sc.empty()) break;
+        sc = parentScope(sc);
+        own = false;
+    }
+    if (denied && pos)
+        fail(*pos, "'" + name + "' nằm ở nhóm ngoài" + (denied->scope.empty() ? " (gốc class)" : " '" + denied->scope + "'") +
+                       " và không phải protected nên không dùng được trong nhóm '" + cx.scope + "'");
     return nullptr;
+}
+
+// obj.A.B.x (A, B là tên nhóm) -> đối tượng obj và tên đầy đủ "A.B.x"
+const Expr* Gen::stripGroups(const Expr& e, std::string& qname) const {
+    qname = e.s;
+    const Expr* base = e.a[0].get();
+    while (base->k == EK::Field && groupNames.count(base->s) && !base->a.empty()) {
+        qname = base->s + "." + qname;
+        base = base->a[0].get();
+    }
+    return base;
+}
+
+// ten(args) trong phương thức: gọi phương thức của chính đối tượng này. Nhóm hiện tại dùng được mọi phương thức của nó;
+// nhóm ngoài chỉ cho gọi phương thức protected.
+bool Gen::selfCall(const Expr& e) {
+    if (cx.cls <= 0 || cx.cls > (int)classList.size() || !cx.slots.count("this")) return false;
+    const ClassInfo& cl = *classList[cx.cls - 1];
+    std::string sc = cx.scope;
+    bool own = true;
+    const MethodInfo* denied = nullptr;
+    while (true) {
+        for (auto& kv : cl.methods) {
+            const MethodInfo& mi = kv.second;
+            if (mi.scope != sc || mi.bare != e.s || mi.def->params.size() != e.a.size() + 1) continue;
+            if (own || mi.prot) {
+                as.load(ECX, EBP, cx.slots.at("this"));
+                as.push(ECX);
+                for (auto& a : e.a) {
+                    eval(*a);
+                    as.push(EAX);
+                }
+                as.call(fns.at(mi.key).label);
+                as.aluI(A_ADD, ESP, (int32_t)((e.a.size() + 1) * W));
+                return true;
+            }
+            denied = &mi;
+        }
+        if (sc.empty()) break;
+        sc = parentScope(sc);
+        own = false;
+    }
+    if (denied)
+        fail(e.pos, "hàm '" + e.s + "' nằm ở nhóm ngoài" + (denied->scope.empty() ? " (gốc class)" : " '" + denied->scope + "'") +
+                        " và không phải protected nên không gọi được trong nhóm '" + cx.scope + "'");
+    return false;
 }
 
 bool Gen::isLegacyObj(const Expr& base) const { return base.k == EK::Var && objs.count(base.s); }
 
-std::pair<int, int> Gen::dynField(const Expr& e, bool forWrite) {
-    auto v = fieldVis.find(e.s);
-    if (v == fieldVis.end()) fail(e.pos, "không có class nào có trường '" + e.s + "'");
+Gen::DynF Gen::dynField(const Expr& e, bool forWrite) {
+    std::string q;
+    const Expr* base = stripGroups(e, q);
+    auto v = fieldVis.find(q);
+    if (v == fieldVis.end()) fail(e.pos, "không có class nào có trường '" + q + "'");
     bool privileged = cx.isEntry || cx.cls > 0;
     // private: chỉ phương thức của CHÍNH class đó (kiểm tra cuối cùng lúc chạy, so id class của đối tượng với cx.cls)
     if (v->second.second && !v->second.first && cx.cls <= 0)
-        fail(e.pos, "trường private '" + e.s + "' chỉ truy xuất được trong phương thức của chính class đó");
-    if (forWrite && !privileged) fail(e.pos, "chỉ entry hoặc phương thức của class mới có quyền sửa trường '" + e.s + "'");
-    return {nameIds.at(e.s), cx.cls};
+        fail(e.pos, "trường private/protected '" + q + "' chỉ truy xuất được trong phương thức của chính class đó");
+    if (forWrite && !privileged) fail(e.pos, "chỉ entry hoặc phương thức của class mới có quyền sửa trường '" + q + "'");
+    return {nameIds.at(q), cx.cls, base};
 }
 
 void Gen::evalDynField(const Expr& e) {
     auto f = dynField(e, false);
-    eval(*e.a[0]);
+    eval(*f.base);
     as.push(EAX);
-    as.movRI(EAX, f.first);
+    as.movRI(EAX, f.nameId);
     as.push(EAX);
-    as.movRI(EAX, f.second);
+    as.movRI(EAX, f.access);
     as.push(EAX);
     callRt("rt_getf", 3);
 }
 
 void Gen::storeDynField(const Expr& t, const Expr& value) {
     auto f = dynField(t, true);
-    eval(*t.a[0]);
+    eval(*f.base);
     as.push(EAX);
-    as.movRI(EAX, f.first);
+    as.movRI(EAX, f.nameId);
     as.push(EAX);
     eval(value);
     as.push(EAX);
-    as.movRI(EAX, f.second);
+    as.movRI(EAX, f.access);
     as.push(EAX);
     callRt("rt_setf", 4);
 }
@@ -868,19 +946,21 @@ void Gen::emitDispatchers() {
 // a.Ten(args): gọi phương thức của class mà đối tượng a thuộc về
 void Gen::methodCall(const Expr& e) {
     size_t n = e.a.size() - 1;
-    auto cs = classesWith(e.s, n);
+    std::string qn;
+    const Expr* base = stripGroups(e, qn);
+    auto cs = classesWith(qn, n);
     if (cs.empty()) {
         bool named = false;
-        for (auto* c : classList) named = named || c->methods.count(e.s);
-        if (named) fail(e.pos, "phương thức '" + e.s + "' không có phiên bản nhận " + std::to_string(n) + " tham số");
-        fail(e.pos, "không có phương thức '" + e.s + "' (drive chỉ có add và rm; class chỉ có phương thức đã khai báo)");
+        for (auto* c : classList) named = named || c->methods.count(qn);
+        if (named) fail(e.pos, "phương thức '" + qn + "' không có phiên bản nhận " + std::to_string(n) + " tham số");
+        fail(e.pos, "không có phương thức '" + qn + "' (drive chỉ có add và rm; class chỉ có phương thức đã khai báo)");
     }
     {  // private: chỉ gọi được từ phương thức của chính class đó (lúc chạy, bộ điều phối kiểm tra lại)
         bool anyOk = false;
-        for (auto* c : cs) anyOk = anyOk || !c->methods.at(e.s).priv || c->id == cx.cls;
-        if (!anyOk) fail(e.pos, "phương thức private '" + e.s + "' chỉ gọi được trong phương thức của chính class đó");
+        for (auto* c : cs) anyOk = anyOk || !c->methods.at(qn).priv || c->id == cx.cls;
+        if (!anyOk) fail(e.pos, "phương thức private/protected '" + qn + "' chỉ gọi được trong phương thức của chính class đó");
     }
-    eval(*e.a[0]);
+    eval(*base);
     as.push(EAX);
     for (size_t i = 1; i < e.a.size(); i++) {
         eval(*e.a[i]);
@@ -889,7 +969,7 @@ void Gen::methodCall(const Expr& e) {
     as.movRI(EAX, cx.cls);
     as.leaData(ECX, callerCell());
     as.store(ECX, 0, EAX);
-    as.call(dispLabel(e.s, n));
+    as.call(dispLabel(qn, n));
     as.aluI(A_ADD, ESP, (int32_t)((n + 1) * W));
 }
 

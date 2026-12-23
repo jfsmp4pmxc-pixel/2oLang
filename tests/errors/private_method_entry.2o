@@ -1,4 +1,4 @@
-// ERROR: phương thức private 'BiMat' chỉ gọi được trong phương thức của chính class đó
+// ERROR: phương thức private/protected 'BiMat' chỉ gọi được trong phương thức của chính class đó
 class Nguoi {
     public { string ten = "Jack"; }
     private define string BiMat() { return "x"; }

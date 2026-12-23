@@ -1,0 +1,5 @@
+// ERROR: phương thức private/protected 'one' chỉ gọi được trong phương thức của chính class đó
+class Test {
+    protected define void one() { }
+}
+entry { obj t = Test new(); t.one(); }

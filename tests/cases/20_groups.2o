@@ -1,0 +1,64 @@
+// class: protected, nhóm .Ten { } lồng nhau; khối .ten { } gom code ở cấp ngoài cùng
+class Test {
+    protected {
+        int protect = 69;
+    }
+
+    //nhóm
+    .Test2 {
+        //nhóm trong nhóm
+        .Test3 {
+            public define void ban() {
+                one();          // protected ở gốc class: gọi được từ nhóm trong
+            }
+
+            public define void three() {
+                msg "three\n";
+            }
+        }
+
+        public define void two() {
+            one();
+        }
+
+        protected define void hi() {
+            msg protect;        // trường protected của gốc class
+            msg "\n";
+        }
+
+        public define void goiHi() {
+            hi();
+        }
+    }
+
+    // tất cả các nhóm đều gọi được
+    protected define void one() {
+        msg "hello world!!!\n";
+    }
+}
+
+.math {
+    define int total(int a, int b) {
+        if (a == 1 and b == 1) {
+            return 3;
+        }
+        return a + b;
+    }
+
+    .long_hon {
+        define int gap_doi(int x) { return x * 2; }
+    }
+}
+
+.math {
+    define int tru(int a, int b) { return a - b; }
+}
+
+entry {
+    obj test = Test new();
+    test.Test2.Test3.three();
+    test.Test2.Test3.ban();
+    test.Test2.two();
+    test.Test2.goiHi();
+    msg total(1, 1); msg " "; msg total(2, 5); msg " "; msg gap_doi(4); msg " "; msg tru(9, 4); msg "\n";
+}

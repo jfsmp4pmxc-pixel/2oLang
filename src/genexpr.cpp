@@ -224,6 +224,7 @@ bool Gen::evalIntrinsic(const Expr& e) {
 void Gen::evalCall(const Expr& e) {
     if (cx.raw && evalIntrinsic(e)) return;
     if (!cx.raw && e.s.rfind("rt_", 0) == 0) fail(e.pos, "tên rt_* dành riêng cho runtime");
+    if (cx.cls > 0 && selfCall(e)) return;  // trong phương thức: ten() gọi phương thức của chính đối tượng này
     auto it = fns.find(e.s);
     if (it == fns.end() || !it->second.defined) {  // hàm dựng sẵn: bộ nhớ thủ công (người dùng tự define cùng tên thì dùng bản của họ)
         static const std::map<std::string, std::pair<std::string, size_t>> mem = {
