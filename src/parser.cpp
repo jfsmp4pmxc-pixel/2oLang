@@ -16,7 +16,7 @@ const std::set<std::string> kKeywords = {
     "global", "var", "entry", "db", "int", "float", "string", "drive", "define", "obj", "public", "private",
     "msg", "if", "else", "while", "break", "continue", "return", "exit", "and", "or", "not", "to", "true",
     "false", "nil", "len", "element", "random", "input", "system", "class", "new", "this", "short", "char", "bool",
-    "double", "long", "void", "switch", "case", "default", "protected"};
+    "double", "long", "void", "switch", "case", "default", "protected", "group"};
 
 // kiểu dữ liệu dùng để khai báo biến (long double được ghép từ hai từ)
 const std::set<std::string> kTypes = {"int", "float", "string", "drive", "short", "char", "bool", "double", "long"};
@@ -844,11 +844,11 @@ struct Parser {
         return f;
     }
 
-    // Thân class (hoặc thân một nhóm .Ten { } lồng nhau): public/private/protected { trường } hoặc ... define ..., hoặc nhóm con
+    // Thân class (hoặc thân một nhóm group Ten { } lồng nhau): public/private/protected { trường } hoặc ... define ..., hoặc nhóm con
     void parseClassBody(ClassDef& c, const std::string& scope) {
         while (!isOp("}")) {
             if (atEof()) err("thiếu '}' đóng class");
-            if (isOp(".") && peekTok().kind == T::Ident) {  // nhóm: .Ten { ... }
+            if (isId("group")) {  // nhóm: group Ten { ... }
                 next();
                 std::string g = expectName("tên nhóm");
                 expectOp("{");
@@ -857,7 +857,7 @@ struct Parser {
                 continue;
             }
             if (!(isId("public") || isId("private") || isId("protected")))
-                err("trong class mong đợi public { }, private { }, protected { }, public define ... hoặc nhóm .Ten { }");
+                err("trong class mong đợi public { }, private { }, protected { }, public define ... hoặc nhóm group Ten { }");
             std::string kw = next().text;
             int access = kw == "public" ? 0 : kw == "private" ? 1 : 2;
             bool priv = access != 0;
@@ -989,9 +989,9 @@ struct Parser {
             } else if (isId("define")) {
                 next();
                 m.funcs.push_back(parseDefine(ps, false));
-            } else if (isOp(".") && peekTok().kind == T::Ident) {  // khối .ten { ... }: chỉ để gom code cho gọn
+            } else if (isId("group")) {  // khối group ten { ... }: chỉ để gom code cho gọn
                 next();
-                next();
+                expectName("tên khối");
                 expectOp("{");
                 while (!isOp("}")) {
                     if (atEof()) err("thiếu '}' đóng khối");

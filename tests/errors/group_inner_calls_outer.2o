@@ -1,7 +1,7 @@
 // ERROR: hàm 'two' nằm ở nhóm ngoài 'Test2' và không phải protected nên không gọi được trong nhóm 'Test2.Test3'
 class Test {
-    .Test2 {
-        .Test3 {
+    group Test2 {
+        group Test3 {
             public define void ban() {
                 two();
             }

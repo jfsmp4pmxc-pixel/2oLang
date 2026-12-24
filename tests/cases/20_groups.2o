@@ -1,13 +1,13 @@
-// class: protected, nhóm .Ten { } lồng nhau; khối .ten { } gom code ở cấp ngoài cùng
+// class: protected, nhóm group Ten { } lồng nhau; khối group ten { } gom code ở cấp ngoài cùng
 class Test {
     protected {
         int protect = 69;
     }
 
     //nhóm
-    .Test2 {
+    group Test2 {
         //nhóm trong nhóm
-        .Test3 {
+        group Test3 {
             public define void ban() {
                 one();          // protected ở gốc class: gọi được từ nhóm trong
             }
@@ -37,7 +37,7 @@ class Test {
     }
 }
 
-.math {
+group math {
     define int total(int a, int b) {
         if (a == 1 and b == 1) {
             return 3;
@@ -45,12 +45,12 @@ class Test {
         return a + b;
     }
 
-    .long_hon {
+    group long_hon {
         define int gap_doi(int x) { return x * 2; }
     }
 }
 
-.math {
+group math {
     define int tru(int a, int b) { return a - b; }
 }
 
