@@ -1,0 +1,123 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "2oLang",
+  "scopeName": "source.2o",
+  "fileTypes": ["2o"],
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#import" },
+    { "include": "#strings" },
+    { "include": "#declarations" },
+    { "include": "#system" },
+    { "include": "#keywords" },
+    { "include": "#types" },
+    { "include": "#constants" },
+    { "include": "#numbers" },
+    { "include": "#builtins" },
+    { "include": "#calls" },
+    { "include": "#operators" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        { "name": "comment.line.double-slash.2o", "match": "//.*$" },
+        { "name": "comment.block.2o", "begin": "/\\*", "end": "\\*/" }
+      ]
+    },
+    "import": {
+      "match": "^\\s*(#import)\\s*(<[^>]*>|\\S+)?",
+      "captures": {
+        "1": { "name": "keyword.control.import.2o" },
+        "2": { "name": "string.unquoted.import.2o" }
+      }
+    },
+    "strings": {
+      "name": "string.quoted.double.2o",
+      "begin": "\"",
+      "end": "\"",
+      "patterns": [
+        { "name": "constant.character.escape.2o", "match": "\\\\." }
+      ]
+    },
+    "declarations": {
+      "patterns": [
+        {
+          "match": "\\b(define)\\s+(?:(?:int|float|double|long|short|char|bool|string|void)\\s+)?([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "storage.type.function.2o" },
+            "2": { "name": "entity.name.function.2o" }
+          }
+        },
+        {
+          "match": "\\b(class)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "storage.type.class.2o" },
+            "2": { "name": "entity.name.type.class.2o" }
+          }
+        },
+        {
+          "match": "\\b(group)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "storage.type.group.2o" },
+            "2": { "name": "entity.name.namespace.2o" }
+          }
+        },
+        {
+          "match": "\\b(new)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "keyword.operator.new.2o" },
+            "2": { "name": "entity.name.type.class.2o" }
+          }
+        }
+      ]
+    },
+    "system": {
+      "match": "\\b(system)((?:\\.[A-Za-z_][A-Za-z0-9_]*)*)",
+      "captures": {
+        "1": { "name": "support.class.system.2o" },
+        "2": { "name": "support.function.system.2o" }
+      }
+    },
+    "keywords": {
+      "patterns": [
+        { "name": "keyword.control.2o", "match": "\\b(if|else|while|break|continue|return|exit|switch|case|default|to)\\b" },
+        { "name": "keyword.operator.word.2o", "match": "\\b(and|or|not)\\b" },
+        { "name": "storage.modifier.access.2o", "match": "\\b(public|private|protected)\\b" },
+        { "name": "storage.modifier.2o", "match": "\\b(global|var|entry|db|drive|obj)\\b" },
+        { "name": "keyword.other.2o", "match": "\\b(msg|input|len|element|random)\\b" },
+        { "name": "variable.language.this.2o", "match": "\\bthis\\b" }
+      ]
+    },
+    "types": {
+      "name": "storage.type.2o",
+      "match": "\\b(int|float|double|long|short|char|bool|string|void)\\b"
+    },
+    "constants": {
+      "name": "constant.language.2o",
+      "match": "\\b(true|false|nil)\\b"
+    },
+    "numbers": {
+      "patterns": [
+        { "name": "constant.numeric.hex.2o", "match": "\\b0[xX][0-9a-fA-F]+\\b" },
+        { "name": "constant.numeric.float.2o", "match": "\\b[0-9]+\\.[0-9]+(?:[eE][+-]?[0-9]+)?\\b" },
+        { "name": "constant.numeric.integer.2o", "match": "\\b[0-9]+\\b" }
+      ]
+    },
+    "builtins": {
+      "name": "support.function.builtin.2o",
+      "match": "\\b(alloc|free|peek|poke|delay_(?:us|ms|s|min|h)|time_(?:us|ms|s))(?=\\s*\\()"
+    },
+    "calls": {
+      "match": "\\b([A-Za-z_][A-Za-z0-9_]*)(?=\\s*\\()",
+      "name": "entity.name.function.call.2o"
+    },
+    "operators": {
+      "patterns": [
+        { "name": "keyword.operator.comparison.2o", "match": "==|!=|<=|>=|<|>" },
+        { "name": "keyword.operator.assignment.2o", "match": "=" },
+        { "name": "keyword.operator.arithmetic.2o", "match": "\\+\\+|--|[-+*/%]" },
+        { "name": "punctuation.accessor.2o", "match": "\\." }
+      ]
+    }
+  }
+}

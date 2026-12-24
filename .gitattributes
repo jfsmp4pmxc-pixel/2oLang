@@ -1,0 +1,6 @@
+# Nhận diện file 2oLang trên GitHub (tạm dùng bộ tô màu C cho tới khi Linguist chấp nhận 2oLang)
+*.2o linguist-language=C
+*.2o text eol=lf
+tests/** linguist-vendored=false
+*.inc linguist-language=C++
+* text=auto
