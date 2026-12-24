@@ -301,6 +301,19 @@ free(p);             // trả khối nhớ lại để alloc sau tái sử dụn
 `peek`/`poke` kiểm tra chỉ số trong khối; `free` hai lần hoặc con trỏ sai sẽ báo lỗi rõ ràng rồi dừng chương trình.
 Tên `alloc`, `free`, `peek`, `poke` là hàm dựng sẵn; nếu bạn tự `define` cùng tên thì dùng bản của bạn.
 
+### Thời gian
+
+```
+delay_us(n); delay_ms(n); delay_s(n); delay_min(n); delay_h(n);
+t = time_us(); t = time_ms(); t = time_s();   // thời gian Unix
+```
+
+- `n` là số nguyên hoặc số thực (`delay_s(1.5)`). Độ phân giải là mili giây, làm tròn lên; `n <= 0` thì không chờ.
+- Mỗi lần chờ tối đa 1.000.000.000 ms (~11 ngày); lớn hơn sẽ báo lỗi.
+- `time_*()` trên Linux 64-bit/macOS trả về số nguyên; trên 32-bit trả về số thực (trừ `time_s`).
+- i386 (hệ điều hành trần): `delay_*` dùng bộ định thời PIT; `time_*()` trả `nil` vì không có đồng hồ thực.
+- Tên `delay_*`/`time_*` có thể bị `define` của bạn ghi đè.
+
 ### Liên kết
 
 2oLang không có thư viện chuẩn: tự viết hoặc tải về rồi nạp bằng `#import`. Đường dẫn tính từ thư mục của file đang import (rồi đến thư mục hiện tại).

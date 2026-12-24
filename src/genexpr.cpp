@@ -118,10 +118,11 @@ bool Gen::evalIntrinsic(const Expr& e) {
     else if (n == "rt_sysno") {  // 0 read, 1 write, 2 exit, 3 ioctl
         argc(1);
         needLiteral(*e.a[0], "mã syscall");
-        static const int lin32[] = {3, 4, 1, 54, 5, 6, 10, 19, 33}, lin64[] = {0, 1, 60, 16, 2, 3, 87, 8, 21},
-                         mac[] = {3, 4, 1, 54, 5, 6, 10, 199, 33};  // 4 open, 5 close, 6 unlink, 7 lseek, 8 access
+        static const int lin32[] = {3, 4, 1, 54, 5, 6, 10, 19, 33, 168, 78}, lin64[] = {0, 1, 60, 16, 2, 3, 87, 8, 21, 7, 96},
+                         mac[] = {3, 4, 1, 54, 5, 6, 10, 199, 33, 230, 116};
+        // 4 open, 5 close, 6 unlink, 7 lseek, 8 access, 9 poll (ngủ), 10 gettimeofday
         int k = (int)e.a[0]->i;
-        if (k < 0 || k > 8) fail(e.pos, "rt_sysno: mã không hợp lệ");
+        if (k < 0 || k > 10) fail(e.pos, "rt_sysno: mã không hợp lệ");
         as.movRI(EAX, tg.os == OS::MAC ? mac[k] : (tg.bits == 64 ? lin64[k] : lin32[k]));
     } else if (n == "rt_const") {  // hằng số termios
         argc(1);
@@ -226,9 +227,12 @@ void Gen::evalCall(const Expr& e) {
     if (!cx.raw && e.s.rfind("rt_", 0) == 0) fail(e.pos, "tên rt_* dành riêng cho runtime");
     if (cx.cls > 0 && selfCall(e)) return;  // trong phương thức: ten() gọi phương thức của chính đối tượng này
     auto it = fns.find(e.s);
-    if (it == fns.end() || !it->second.defined) {  // hàm dựng sẵn: bộ nhớ thủ công (người dùng tự define cùng tên thì dùng bản của họ)
+    if (it == fns.end() || !it->second.defined) {  // hàm dựng sẵn: bộ nhớ thủ công, thời gian (người dùng tự define cùng tên thì dùng bản của họ)
         static const std::map<std::string, std::pair<std::string, size_t>> mem = {
-            {"alloc", {"rt_u_alloc", 1}}, {"free", {"rt_u_free", 1}}, {"peek", {"rt_u_peek", 2}}, {"poke", {"rt_u_poke", 3}}};
+            {"alloc", {"rt_u_alloc", 1}}, {"free", {"rt_u_free", 1}}, {"peek", {"rt_u_peek", 2}}, {"poke", {"rt_u_poke", 3}},
+            {"delay_us", {"rt_u_delay_us", 1}}, {"delay_ms", {"rt_u_delay_ms", 1}}, {"delay_s", {"rt_u_delay_s", 1}},
+            {"delay_min", {"rt_u_delay_min", 1}}, {"delay_h", {"rt_u_delay_h", 1}},
+            {"time_us", {"rt_u_time_us", 0}}, {"time_ms", {"rt_u_time_ms", 0}}, {"time_s", {"rt_u_time_s", 0}}};
         auto mi = mem.find(e.s);
         if (mi != mem.end()) {
             if (e.a.size() != mi->second.second)

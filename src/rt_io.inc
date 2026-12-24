@@ -1054,6 +1054,109 @@ define rt_bare_sys(no, a, b, c) {
         return 0 - 9
     }
     if (no == 1) { rt_bare_exit(a) }
+    if (no == 168) {
+        rt_bare_delay(c)
+        return 0
+    }
     return 0 - 38
+}
+// ===== thời gian: delay_us/ms/s/min/h(n) và time_us/ms/s() =====
+define rt_sleep_ms(ms) {
+    while (ms > 0) {
+        c = ms
+        if (c > 1000000) { c = 1000000 }
+        rt_sys(rt_sysno(9), 0, 0, c)
+        ms = ms - c
+    }
+    return 0
+}
+
+// ngủ v * mul / dv mili giây (v là số int hoặc float, làm tròn lên tới 1 ms)
+define rt_delay(v, mul, dv) {
+    t = rt_type(v)
+    if (t != 1 and t != 2) { rt_die("lỗi: delay_*() cần một số") }
+    if (t == 1) {
+        n = (v - 1) / 2
+        if (n <= 0) { return 0 }
+        if (n > 1000000000) { rt_die("lỗi: delay_*(): thời gian chờ quá lớn") }
+        if (n > 1000000000 / mul) { rt_die("lỗi: delay_*(): thời gian chờ quá lớn") }
+        ms = n * mul / dv
+        if (ms * dv < n * mul) { ms = ms + 1 }
+        rt_sleep_ms(ms)
+        return 0
+    }
+    rt_tonum(v, rt_cell(19))
+    rt_i2f(rt_cell(20), mul)
+    rt_fop(2, rt_cell(19), rt_cell(19), rt_cell(20))
+    rt_i2f(rt_cell(20), dv)
+    rt_fop(3, rt_cell(19), rt_cell(19), rt_cell(20))
+    rt_i2f(rt_cell(20), 0)
+    r = rt_fcmp(rt_cell(19), rt_cell(20))
+    if (r == 1) { return 0 }
+    if (r == 0) { return 0 }
+    rt_i2f(rt_cell(20), 1000000000)
+    r = rt_fcmp(rt_cell(19), rt_cell(20))
+    if (r == 2) { rt_die("lỗi: delay_*(): thời gian chờ quá lớn") }
+    if (r == 3) { rt_die("lỗi: delay_*(): giá trị không hợp lệ") }
+    rt_i2f(rt_cell(20), 999)
+    rt_i2f(rt_cell(21), 1000)
+    rt_fop(3, rt_cell(20), rt_cell(20), rt_cell(21))
+    rt_fop(0, rt_cell(19), rt_cell(19), rt_cell(20))
+    rt_sleep_ms(rt_f2i(rt_cell(19)))
+    return 0
+}
+define rt_u_delay_us(v) { return rt_delay(v, 1, 1000) }
+define rt_u_delay_ms(v) { return rt_delay(v, 1, 1) }
+define rt_u_delay_s(v) { return rt_delay(v, 1000, 1) }
+define rt_u_delay_min(v) { return rt_delay(v, 60000, 1) }
+define rt_u_delay_h(v) { return rt_delay(v, 3600000, 1) }
+
+// thời gian hiện tại tính từ 1970-01-01: which 0 = micro giây, 1 = mili giây, 2 = giây; nil nếu không có đồng hồ
+define rt_gettime(which) {
+    tv = rt_cell(30)
+    w = rt_wordsize()
+    rt_store(tv, 0)
+    rt_store(tv + 8, 0)
+    r = rt_sys(rt_sysno(10), tv, 0, 0)
+    if (r < 0) { return 0 }
+    sec = rt_load(tv)
+    us = rt_load(tv + w)
+    if (rt_os() == 1) { us = rt_load32(tv + 8) }
+    if (w == 8) {
+        if (which == 0) { return rt_mkint(sec * 1000000 + us) }
+        if (which == 1) { return rt_mkint(sec * 1000 + us / 1000) }
+        return rt_mkint(sec)
+    }
+    if (which == 2) { return rt_mkint(sec) }
+    rt_i2f(rt_cell(19), sec)
+    k = 1000
+    if (which == 0) { k = 1000000 }
+    rt_i2f(rt_cell(20), k)
+    rt_fop(2, rt_cell(19), rt_cell(19), rt_cell(20))
+    u = us
+    if (which == 1) { u = us / 1000 }
+    rt_i2f(rt_cell(20), u)
+    rt_fop(0, rt_cell(19), rt_cell(19), rt_cell(20))
+    return rt_mkf(rt_cell(19))
+}
+define rt_u_time_us() { return rt_gettime(0) }
+define rt_u_time_ms() { return rt_gettime(1) }
+define rt_u_time_s() { return rt_gettime(2) }
+
+// i386 trần: chờ bằng bộ đếm PIT kênh 0 (1,193182 MHz)
+define rt_bare_delay(ms) {
+    target = ms * 1193
+    el = 0
+    rt_outb(67, 0)
+    prev = rt_inb(64) + rt_inb(64) * 256
+    while (el < target) {
+        rt_outb(67, 0)
+        cur = rt_inb(64) + rt_inb(64) * 256
+        d = prev - cur
+        if (d < 0) { d = d + 65536 }
+        el = el + d
+        prev = cur
+    }
+    return 0
 }
 )2o"

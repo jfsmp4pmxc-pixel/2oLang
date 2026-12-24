@@ -1,0 +1,8 @@
+entry {
+    msg "a\n";
+    delay_ms(20);
+    delay_s(1);
+    delay_us(500);
+    msg "b\n";
+    exit 0;
+}

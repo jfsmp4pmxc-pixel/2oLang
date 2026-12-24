@@ -63,6 +63,7 @@ class CPU:
     def __init__(self, image, serial_in=b"", kbd=(), serial_present=True):
         self.mem = bytearray(MEM_SIZE)
         self.R = [0] * 8
+        self.pit_latch = 0
         self.eip = 0
         self.ZF = self.SF = self.CF = self.OF = False
         self.last = 0
@@ -73,6 +74,8 @@ class CPU:
         self.serial_present = serial_present
         self.tsc = 0
         self.lcr = 0
+        self.pit = 0
+        self.pit_hi = False
         self.steps = 0
         self.load(image)
 
@@ -193,13 +196,21 @@ class CPU:
             return 0xFF if not self.serial_present else (0x20 | (1 if self.serial_in else 0))
         if p == 0x3F8:
             return self.serial_in.pop(0) if self.serial_in else 0
+        if p == 0x40:  # PIT kênh 0: đọc lo rồi hi của bộ đếm chốt
+            v = self.pit_latch >> 8 if self.pit_hi else self.pit_latch & 0xFF
+            self.pit_hi = not self.pit_hi
+            return v
         if p == 0x64:
             return 1 if self.kbd else 0
         if p == 0x60:
             return self.kbd.pop(0) if self.kbd else 0
         return 0
     def port_out(self, p, v, size=1):
-        if p == 0x3FB:
+        if p == 0x43:  # lệnh chốt bộ đếm: giảm đều mỗi lần chốt
+            self.pit = (self.pit - 997) & 0xFFFF
+            self.pit_latch = self.pit
+            self.pit_hi = False
+        elif p == 0x3FB:
             self.lcr = v & 0xFF
         elif p == 0x3F8 and size == 1:
             if not self.lcr & 0x80:  # DLAB = 1: ghi vào thanh ghi chia tốc độ, không phải dữ liệu

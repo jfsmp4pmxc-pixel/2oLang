@@ -1,0 +1,13 @@
+entry {
+    a = time_ms();
+    delay_ms(200);
+    d = time_ms() - a;
+    if (d >= 190) { if (d < 1500) { msg "ms ok\n"; } }
+    delay_us(1500);
+    delay_s(0.05);
+    delay_min(0);
+    delay_h(-1);
+    b = time_s();
+    if (b > 1600000000) { msg "s ok\n"; }
+    msg "xong\n";
+}
