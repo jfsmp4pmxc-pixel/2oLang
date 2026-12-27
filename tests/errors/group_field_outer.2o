@@ -1,6 +1,6 @@
-// ERROR: 'x' nằm ở nhóm ngoài (gốc class) và không phải protected nên không dùng được trong nhóm 'G'
+// ERROR: 'x' nằm ở nhóm ngoài (gốc class) là private nên không dùng được trong nhóm 'G'
 class Test {
-    public { int x = 1; }
+    private { int x = 1; }
     group G {
         public define int lay() { return x; }
     }

@@ -1,4 +1,4 @@
-// ERROR: hàm 'two' nằm ở nhóm ngoài 'Test2' và không phải protected nên không gọi được trong nhóm 'Test2.Test3'
+// ERROR: hàm 'two' nằm ở nhóm ngoài 'Test2' là private nên không gọi được trong nhóm 'Test2.Test3'
 class Test {
     group Test2 {
         group Test3 {
@@ -6,7 +6,7 @@ class Test {
                 two();
             }
         }
-        public define void two() { }
+        private define void two() { }
     }
 }
 entry { obj t = Test new(); t.Test2.Test3.ban(); }

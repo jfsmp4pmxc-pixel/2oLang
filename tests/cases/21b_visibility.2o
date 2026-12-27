@@ -1,0 +1,24 @@
+class Test {
+    public { int pub = 1; }
+    private { int priv = 2; }
+    protected { int prot = 3; }
+    group G {
+        private { int gp = 4; }
+        public define int a() { return pub + prot + gp; }   // public/protected của gốc dùng được, private của G dùng được
+        private define int hid() { return 10; }
+        public define int b() { return hid() + this.G.hid(); } // private gọi trong đúng nhóm
+        group H {
+            public define int c() { return pub + prot + gp0(); }
+            private define int gp0() { return 100; }
+        }
+        public define int viaH() { return this.G.H.c(); }
+    }
+    public define int root() { return priv + this.G.a(); }
+    public define int boundary() { return 7; }
+}
+entry {
+    obj t = Test new();
+    msg t.root(); msg "\n";
+    msg t.G.b(); msg "\n";
+    msg t.G.viaH(); msg "\n";
+}

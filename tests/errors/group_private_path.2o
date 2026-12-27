@@ -1,0 +1,8 @@
+// ERROR: phương thức private 'G.sec' chỉ gọi được trong đúng nhóm khai báo nó
+class Test {
+    group G {
+        private define void sec() { }
+    }
+    public define void go() { this.G.sec(); }
+}
+entry { obj t = Test new(); t.go(); }

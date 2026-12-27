@@ -714,7 +714,8 @@ static std::string parentScope(const std::string& s) {
     return k == std::string::npos ? "" : s.substr(0, k);
 }
 
-// Trường đang dùng trong phương thức: tìm ở nhóm hiện tại, rồi lên các nhóm ngoài; nhóm ngoài chỉ cho dùng trường protected.
+// Trường đang dùng trong phương thức: tìm ở nhóm hiện tại, rồi lên các nhóm ngoài; nhóm ngoài chỉ cho dùng trường public/protected
+// (private chỉ dùng trong đúng nhóm khai báo).
 const FieldInfo* Gen::thisField(const std::string& name, const Pos* pos) const {
     if (cx.cls <= 0 || cx.cls > (int)classList.size() || !cx.slots.count("this")) return nullptr;
     const ClassInfo& cl = *classList[cx.cls - 1];
@@ -724,7 +725,7 @@ const FieldInfo* Gen::thisField(const std::string& name, const Pos* pos) const {
     while (true) {
         for (auto& f : cl.fields)
             if (f.scope == sc && f.bare == name) {
-                if (own || f.prot) return &f;
+                if (own || !f.priv || f.prot) return &f;
                 denied = &f;
             }
         if (sc.empty()) break;
@@ -733,7 +734,7 @@ const FieldInfo* Gen::thisField(const std::string& name, const Pos* pos) const {
     }
     if (denied && pos)
         fail(*pos, "'" + name + "' nằm ở nhóm ngoài" + (denied->scope.empty() ? " (gốc class)" : " '" + denied->scope + "'") +
-                       " và không phải protected nên không dùng được trong nhóm '" + cx.scope + "'");
+                       " là private nên không dùng được trong nhóm '" + cx.scope + "'");
     return nullptr;
 }
 
@@ -749,7 +750,7 @@ const Expr* Gen::stripGroups(const Expr& e, std::string& qname) const {
 }
 
 // ten(args) trong phương thức: gọi phương thức của chính đối tượng này. Nhóm hiện tại dùng được mọi phương thức của nó;
-// nhóm ngoài chỉ cho gọi phương thức protected.
+// nhóm ngoài chỉ cho gọi phương thức public/protected (private chỉ gọi trong đúng nhóm khai báo).
 bool Gen::selfCall(const Expr& e) {
     if (cx.cls <= 0 || cx.cls > (int)classList.size() || !cx.slots.count("this")) return false;
     const ClassInfo& cl = *classList[cx.cls - 1];
@@ -760,7 +761,7 @@ bool Gen::selfCall(const Expr& e) {
         for (auto& kv : cl.methods) {
             const MethodInfo& mi = kv.second;
             if (mi.scope != sc || mi.bare != e.s || mi.def->params.size() != e.a.size() + 1) continue;
-            if (own || mi.prot) {
+            if (own || !mi.priv || mi.prot) {
                 as.load(ECX, EBP, cx.slots.at("this"));
                 as.push(ECX);
                 for (auto& a : e.a) {
@@ -779,7 +780,7 @@ bool Gen::selfCall(const Expr& e) {
     }
     if (denied)
         fail(e.pos, "hàm '" + e.s + "' nằm ở nhóm ngoài" + (denied->scope.empty() ? " (gốc class)" : " '" + denied->scope + "'") +
-                        " và không phải protected nên không gọi được trong nhóm '" + cx.scope + "'");
+                        " là private nên không gọi được trong nhóm '" + cx.scope + "'");
     return false;
 }
 
@@ -792,8 +793,17 @@ Gen::DynF Gen::dynField(const Expr& e, bool forWrite) {
     if (v == fieldVis.end()) fail(e.pos, "không có class nào có trường '" + q + "'");
     bool privileged = cx.isEntry || cx.cls > 0;
     // private: chỉ phương thức của CHÍNH class đó (kiểm tra cuối cùng lúc chạy, so id class của đối tượng với cx.cls)
-    if (v->second.second && !v->second.first && cx.cls <= 0)
-        fail(e.pos, "trường private/protected '" + q + "' chỉ truy xuất được trong phương thức của chính class đó");
+    if (v->second.second && !v->second.first) {
+        bool ok = false, scopeBlocked = false;
+        for (auto* c : classList)
+            for (auto& f : c->fields) {
+                if (f.name != q) continue;
+                ok = ok || (cx.cls > 0 && c->id == cx.cls && (f.prot || f.scope == cx.scope));
+                scopeBlocked = scopeBlocked || (!f.prot && cx.cls > 0 && c->id == cx.cls && f.scope != cx.scope);
+            }
+        if (!ok && scopeBlocked) fail(e.pos, "trường private '" + q + "' chỉ truy xuất được trong đúng nhóm khai báo nó");
+        if (!ok) fail(e.pos, "trường private/protected '" + q + "' chỉ truy xuất được trong phương thức của chính class đó");
+    }
     if (forWrite && !privileged) fail(e.pos, "chỉ entry hoặc phương thức của class mới có quyền sửa trường '" + q + "'");
     return {nameIds.at(q), cx.cls, base};
 }
@@ -957,7 +967,15 @@ void Gen::methodCall(const Expr& e) {
     }
     {  // private: chỉ gọi được từ phương thức của chính class đó (lúc chạy, bộ điều phối kiểm tra lại)
         bool anyOk = false;
-        for (auto* c : cs) anyOk = anyOk || !c->methods.at(qn).priv || c->id == cx.cls;
+        bool scopeBlocked = false;
+        for (auto* c : cs) {
+            const MethodInfo& mi = c->methods.at(qn);
+            bool ok = !mi.priv || (c->id == cx.cls && (mi.prot || mi.scope == cx.scope));
+            scopeBlocked = scopeBlocked || (mi.priv && !mi.prot && c->id == cx.cls && mi.scope != cx.scope);
+            anyOk = anyOk || ok;
+        }
+        if (!anyOk && scopeBlocked)
+            fail(e.pos, "phương thức private '" + qn + "' chỉ gọi được trong đúng nhóm khai báo nó");
         if (!anyOk) fail(e.pos, "phương thức private/protected '" + qn + "' chỉ gọi được trong phương thức của chính class đó");
     }
     eval(*base);

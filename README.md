@@ -181,13 +181,13 @@ entry {
 
 ```
 class Test {
-    protected { int protect = 69; }          // protected: như private ở ranh giới class, nhưng nhóm con dùng được
+    protected { int protect = 69; }          // protected: chỉ trong class, mọi nhóm đều dùng được
 
     group Test2 {                                 // nhóm (lồng nhau được): gọi bằng đường dẫn obj.Test2.Test3.ham()
         group Test3 {
             public define void ban() {
                 one();                       // OK: one là protected ở gốc class
-                // two();                    // LỖI: two nằm ở nhóm ngoài và không phải protected
+                // two();                    // LỖI nếu two là private ở nhóm ngoài (public/protected thì được)
             }
             public define void three() { msg "three\n"; }
         }
@@ -204,9 +204,13 @@ entry {
 }
 ```
 
-- Quy tắc: bên trong một nhóm, `ten()` / `ten` chỉ thấy thứ của **chính nhóm đó** và thứ `protected` của các nhóm ngoài (kể cả gốc class). Từ ngoài thì đi vào trong bằng đường dẫn (`test.Test2.two()`), chỉ vào được `public`.
+- **Phạm vi truy cập:**
+  - `public`: gọi được ở mọi nơi (entry, class khác, mọi nhóm).
+  - `protected`: chỉ trong class, kể cả mọi nhóm (lồng nhau) của class đó.
+  - `private`: chỉ trong đúng chỗ khai báo. Khai báo ở gốc class thì chỉ code ở gốc class dùng được (nhóm không dùng được); khai báo trong nhóm thì chỉ code của chính nhóm đó dùng được.
+  - Trong nhóm, `ten()` / `ten` tìm ở nhóm hiện tại rồi lên các nhóm ngoài; gặp thứ `private` của nhóm ngoài là lỗi. Đường dẫn (`this.G.ham()`) cũng theo đúng luật trên.
 - `ten()` trong phương thức gọi phương thức của chính đối tượng này (không còn là "gọi mọi đối tượng" như ở `entry`).
-- `protected` chặn ở ranh giới class giống `private` (entry và class khác không dùng được); khác nhau ở chỗ nhóm con được dùng. Kiểm tra nhóm là lúc biên dịch với tên viết thẳng; ranh giới class kiểm tra cả lúc chạy.
+- `protected` và `private` đều chặn ở ranh giới class (entry và class khác không dùng được); khác nhau ở chỗ `protected` dùng được ở mọi nhóm, `private` thì chỉ ở đúng nhóm khai báo. Kiểm tra nhóm là lúc biên dịch với tên viết thẳng; ranh giới class kiểm tra cả lúc chạy.
 - **Khối gom code** `group ten { ... }` ở cấp ngoài cùng (không đặt trong class hay nhóm): chỉ để dọn code, tên tuỳ ý, trùng tên hoặc lồng nhau đều được. Bên trong viết `define`, `class`, `obj`... như bình thường và gọi thẳng (`total(1, 1)`), không cần tiền tố.
 
 - `obj Ten { public {...} private {...} }` kiểu cũ (một đối tượng duy nhất, tạo sẵn) vẫn dùng được.
