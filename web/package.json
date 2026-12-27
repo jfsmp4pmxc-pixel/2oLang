@@ -1,0 +1,1 @@
+{ "name": "2olang-web", "private": true, "type": "module", "description": "2oLang compiler (Wasm) + online editor" }

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="vi" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2oLang Web — trình biên dịch Wasm + trình soạn thảo</title>
+<link rel="stylesheet" href="css/style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%234f46e5'/%3E%3Ctext x='16' y='22' font-size='16' font-family='monospace' font-weight='700' text-anchor='middle' fill='white'%3E2o%3C/text%3E%3C/svg%3E">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo">2o</span><b>2oLang</b><span class="beta">web-beta</span></div>
+  <button id="run" class="btn primary" title="Biên dịch và chạy (Ctrl+Enter)">▶ Chạy</button>
+  <button id="stop" class="btn danger" title="Dừng chương trình" disabled>■ Dừng</button>
+  <select id="examples" title="Chương trình mẫu"><option value="">Ví dụ…</option></select>
+  <span class="sp"></span>
+  <span id="cstat" class="cstat" title="Kết quả kiểm tra liên tục"></span>
+  <button id="share" class="btn" title="Sao chép liên kết chứa mã">🔗 Chia sẻ</button>
+  <button id="dlwasm" class="btn" title="Tải file .wasm đã biên dịch">⬇ .wasm</button>
+  <button id="theme" class="btn" title="Đổi giao diện sáng/tối">☾</button>
+  <button id="help" class="btn" title="Phím tắt">?</button>
+</header>
+<main id="main">
+  <aside class="side">
+    <div class="side-h"><span>FILE</span>
+      <button id="newfile" title="File mới">＋</button><button id="upload" title="Tải file .2o lên">⇪</button>
+    </div>
+    <ul id="files"></ul>
+    <div class="side-note">Kéo thả file <code>.2o</code> vào đây để thêm. Dùng <code>#import "ten.2o"</code> để nối file.</div>
+  </aside>
+  <section class="center">
+    <div id="tabs" class="tabs"></div>
+    <div id="editor"></div>
+    <div class="status"><span id="st-pos">Dòng 1, Cột 1</span><span id="st-sel"></span><span class="sp"></span><span id="st-info"></span></div>
+  </section>
+  <div id="split" class="split" title="Kéo để đổi kích thước"></div>
+  <section class="out">
+    <div class="out-tabs"><button class="ot on" data-p="term">Đầu ra</button><button class="ot" data-p="prob">Vấn đề <span id="pcount" class="badge" hidden>0</span></button>
+      <span class="sp"></span><button id="clear" class="mini" title="Xoá đầu ra">Xoá</button></div>
+    <div id="term" class="term" tabindex="0"></div>
+    <div id="prob" class="prob" hidden></div>
+    <div id="stdinbox" class="stdinbox" hidden>
+      <label>Dữ liệu nhập sẵn (stdin) — trình duyệt này không hỗ trợ nhập tương tác:</label>
+      <textarea id="stdin" rows="3" spellcheck="false" placeholder="mỗi dòng là một lần input"></textarea>
+    </div>
+    <form id="inbar" class="inbar" autocomplete="off">
+      <span id="inlabel">▸</span><input id="inline" disabled placeholder="Chương trình chưa chờ nhập liệu" spellcheck="false"><button class="btn" disabled id="insend">Gửi</button>
+      <button type="button" class="btn" id="ineof" disabled title="Kết thúc dữ liệu nhập (EOF)">EOF</button>
+    </form>
+  </section>
+</main>
+<dialog id="dlg"><div id="dlgbody"></div><form method="dialog"><button class="btn primary">Đóng</button></form></dialog>
+<input id="filein" type="file" accept=".2o,text/plain" multiple hidden>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
