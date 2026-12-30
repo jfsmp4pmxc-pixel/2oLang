@@ -1,5 +1,7 @@
 # 2oLang
 
+link: https://jfsmp4pmxc-pixel.github.io/2oLang/
+
 Trình biên dịch cho ngôn ngữ lập trình **2oLang**: đọc file `.2o` và **sinh thẳng mã máy** (không qua C, assembler hay linker ngoài, không cần libc). Trình biên dịch viết bằng C++17.
 
 ```Bash
