@@ -3,11 +3,13 @@ import { createCompiler, collectFiles, formatErrors } from './twoo.js';
 import { CodeEditor } from './editor.js';
 import { Terminal, keyToBytes } from './terminal.js';
 import { EXAMPLES } from './examples.js';
+import { openStorage, store, persistent } from './storage.js';
+import { makeZip, readZip } from './zip.js';
 
 const $ = (s) => document.querySelector(s);
 const LIBS = ['CioStyle'];
 const KEY = '2olang-web-project-v1';
-const VERSION = '2026-12-30 · giao diện GitHub + cài đặt';
+const VERSION = '2026-12-30 · lưu dữ liệu + dự án + lịch sử';
 const SKEY = '2olang-settings';
 const settings = Object.assign({ theme: 'auto', fontSize: 0, autoClose: true, autoComplete: true, liveCheck: true }, (() => { try { return JSON.parse(localStorage.getItem(SKEY)) || {}; } catch (_) { return {}; } })());
 
@@ -23,28 +25,84 @@ if (!crossOriginIsolated && 'serviceWorker' in navigator && window.isSecureConte
 const canBlock = typeof SharedArrayBuffer !== 'undefined' && crossOriginIsolated;
 
 // ---------- trạng thái dự án ----------
-let project = loadProject();
-function defaultProject() { const ex = EXAMPLES[0]; return { files: { ...ex.files }, order: Object.keys(ex.files), active: 'main.2o', main: 'main.2o', open: ['main.2o'] }; }
-function loadProject() {
-  try {
-    const h = location.hash.match(/^#p=(.+)$/);
-    if (h) { const p = JSON.parse(decodeURIComponent(escape(atob(h[1])))); if (p && p.files) return norm(p); }
-  } catch (_) {}
-  try { const s = localStorage.getItem(KEY); if (s) return norm(JSON.parse(s)); } catch (_) {}
-  return defaultProject();
-}
+let project = defaultProject();
+function defaultProject() { const ex = EXAMPLES[0]; return { name: 'Dự án đầu tiên', files: { ...ex.files }, order: Object.keys(ex.files), active: 'main.2o', main: 'main.2o', open: ['main.2o'] }; }
 function norm(p) {
   p.order = (p.order || Object.keys(p.files)).filter((n) => n in p.files);
   for (const n of Object.keys(p.files)) if (!p.order.includes(n)) p.order.push(n);
-  if (!p.order.length) return defaultProject();
+  if (!p.order.length) { const d = defaultProject(); p.files = d.files; p.order = d.order; }
   if (!(p.main in p.files)) p.main = p.order.includes('main.2o') ? 'main.2o' : p.order[0];
   if (!(p.active in p.files)) p.active = p.main;
   p.open = (p.open || [p.active]).filter((n) => n in p.files);
   if (!p.open.includes(p.active)) p.open.push(p.active);
+  p.name = p.name || 'Dự án';
   return p;
 }
+
+// ---------- lưu trữ: nhiều dự án (IndexedDB) + lịch sử phiên bản ----------
 let saveT = 0;
-function save() { clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(project)); } catch (_) {} }, 300); }
+function save() { clearTimeout(saveT); $('#st-save').textContent = 'đang lưu…'; saveT = setTimeout(flush, 400); }
+async function flush() {
+  clearTimeout(saveT);
+  if (!project.id) return;
+  project.updated = Date.now();
+  try { await store.put(JSON.parse(JSON.stringify(project))); $('#st-save').textContent = persistent() ? '✓ đã lưu' : '✓ đã lưu (localStorage)'; }
+  catch (_) { $('#st-save').textContent = '⚠ lưu thất bại'; }
+}
+const lastSnap = {};
+async function seedSnaps() {
+  for (const k of Object.keys(lastSnap)) delete lastSnap[k];
+  for (const n of project.order) {
+    lastSnap[n] = project.files[n];
+    try { if (!(await store.snaps(project.id, n)).length && project.files[n].trim()) await store.snap(project.id, n, project.files[n]); } catch (_) {}
+  }
+}
+async function snap(file = project.active) {
+  const t = project.files[file];
+  if (t === undefined || t === lastSnap[file]) return;
+  lastSnap[file] = t;
+  if (!t.trim()) return;
+  try { await store.snap(project.id, file, t); } catch (_) {}
+}
+setInterval(() => snap(), 90000);
+async function createProject(name, data) {
+  const p = norm({ ...data, name });
+  p.id = store.newId(); p.created = p.updated = Date.now();
+  await store.put(JSON.parse(JSON.stringify(p)));
+  return p;
+}
+async function loadInto(p) {
+  project = norm(p);
+  localStorage.setItem('2olang-current', project.id);
+  $('#pname').textContent = project.name;
+  await seedSnaps();
+}
+async function initProject() {
+  await openStorage();
+  let list = await store.list();
+  const h = location.hash.match(/^#p=(.+)$/);
+  if (h) {
+    try {
+      const d = JSON.parse(decodeURIComponent(escape(atob(h[1]))));
+      if (d && d.files) { await loadInto(await createProject('Dự án chia sẻ', d)); history.replaceState(null, '', location.pathname); return; }
+    } catch (_) {}
+  }
+  if (!list.length) {  // chuyển dữ liệu cũ (localStorage) sang dự án đầu tiên
+    let legacy = null;
+    try { const s = localStorage.getItem(KEY); if (s) legacy = JSON.parse(s); } catch (_) {}
+    await loadInto(await createProject('Dự án đầu tiên', legacy && legacy.files ? legacy : defaultProject()));
+    return;
+  }
+  const cur = localStorage.getItem('2olang-current');
+  await loadInto(list.find((x) => x.id === cur) || list[0]);
+}
+async function switchProject(id) {
+  await snap(); await flush();
+  const p = await store.get(id);
+  if (!p) return;
+  await loadInto(p);
+  renderAll(); check();
+}
 
 // ---------- khởi tạo thành phần ----------
 const term = new Terminal($('#term'));
@@ -60,6 +118,7 @@ async function boot() {
   compiler = createCompiler(new Uint8Array(cb));
   runtimeBytes = new Uint8Array(rb);
   for (const l of LIBS) libs[l] = await fetch(`libs/${l}.2o`).then((r) => r.text());
+  await initProject();
   renderAll();
   check();
 }
@@ -95,6 +154,7 @@ function renderTabs() {
   }
 }
 function openFile(n) {
+  if (n !== project.active) snap();
   project.active = n;
   if (!project.open.includes(n)) project.open.push(n);
   editor.setText(project.files[n]);
@@ -222,6 +282,7 @@ function stopRun(msg) {
 }
 function run() {
   if (!compiler) return;
+  snap();
   stopRun();
   const res = compileProject();
   lastRes = res; lastErrors = res.errors; renderProblems(); applyMarkers(); renderTabs();
@@ -272,13 +333,12 @@ document.addEventListener('keydown', (e) => {
 // ---------- các nút khác ----------
 const sel = $('#examples');
 for (const ex of EXAMPLES) { const o = document.createElement('option'); o.value = ex.id; o.textContent = ex.title; sel.appendChild(o); }
-sel.onchange = () => {
+sel.onchange = async () => {
   const ex = EXAMPLES.find((x) => x.id === sel.value); sel.value = '';
   if (!ex) return;
-  if (!confirm('Thay dự án hiện tại bằng ví dụ này? (mã hiện tại sẽ mất)')) return;
-  project = norm({ files: { ...ex.files }, order: Object.keys(ex.files), main: 'main.2o', active: 'main.2o', open: ['main.2o'] });
-  history.replaceState(null, '', location.pathname);
-  renderAll(); save(); check();
+  await snap(); await flush();
+  const p = await createProject(ex.title, { files: { ...ex.files }, order: Object.keys(ex.files), main: 'main.2o', active: 'main.2o', open: ['main.2o'] });
+  await loadInto(p); renderAll(); check();
 };
 $('#newfile').onclick = () => newFile();
 $('#upload').onclick = () => $('#filein').click();
@@ -358,6 +418,123 @@ $('#help').onclick = () => {
     sp.onpointerup = () => { sp.onpointermove = null; term.measure(); };
   };
 })();
-window.addEventListener('beforeunload', () => { try { localStorage.setItem(KEY, JSON.stringify(project)); } catch (_) {} });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { snap(); flush(); } });
+window.addEventListener('pagehide', () => { snap(); flush(); });
+
+// ---------- quản lý dự án, xuất/nhập ----------
+const fmt = (t) => new Date(t).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' });
+const safeName = (n) => (n || 'du-an').replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 60);
+function download(name, data, type) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([data], { type: type || 'application/octet-stream' }));
+  a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+async function renderProjects() {
+  const list = await store.list();
+  const b = $('#pbody');
+  b.innerHTML = `<h3>Dự án</h3>
+  <div class="pact"><button class="btn primary" id="p-new">＋ Dự án mới</button><button class="btn" id="p-imp">⇪ Nhập (.zip / .json / .2o)</button></div>
+  <div class="plist" id="p-list"></div>
+  <h4 style="margin:10px 0 4px">Dự án hiện tại: ${project.name.replace(/</g, '&lt;')}</h4>
+  <div class="pact"><button class="btn" id="p-zip">⬇ Xuất .zip</button><button class="btn" id="p-json">⬇ Xuất .json</button><button class="btn" id="p-file">💾 Lưu file đang mở về máy</button></div>
+  <p style="color:var(--dim);font-size:12px">Dự án được lưu tự động trong trình duyệt (${persistent() ? 'IndexedDB' : 'localStorage'}). Xuất ra file để sao lưu hoặc chuyển sang máy khác.</p>`;
+  const L = $('#p-list');
+  for (const p of list) {
+    const r = document.createElement('div');
+    r.className = 'prow' + (p.id === project.id ? ' on' : '');
+    r.innerHTML = '<span class="pn"></span><span class="pt"></span><button data-a="ren" title="Đổi tên">✎</button><button data-a="dup" title="Nhân bản">⧉</button><button data-a="del" title="Xoá">🗑</button>';
+    r.querySelector('.pn').textContent = p.name;
+    r.querySelector('.pt').textContent = `${p.order.length} file · ${fmt(p.updated)}`;
+    r.onclick = async (e) => {
+      const a = e.target.dataset && e.target.dataset.a;
+      if (a === 'ren') {
+        const nn = prompt('Tên dự án:', p.name); if (!nn) return;
+        if (p.id === project.id) { project.name = nn; $('#pname').textContent = nn; await flush(); } else { p.name = nn; await store.put(p); }
+        renderProjects();
+      } else if (a === 'dup') {
+        const src = p.id === project.id ? project : p;
+        await createProject(p.name + ' (bản sao)', JSON.parse(JSON.stringify(src))); renderProjects();
+      } else if (a === 'del') {
+        if (!confirm(`Xoá dự án "${p.name}" và toàn bộ lịch sử của nó?`)) return;
+        await store.remove(p.id);
+        if (p.id === project.id) {
+          const rest = await store.list();
+          await loadInto(rest[0] || (await createProject('Dự án mới', defaultProject()))); renderAll(); check();
+        }
+        renderProjects();
+      } else { await switchProject(p.id); $('#pdlg').close(); }
+    };
+    L.appendChild(r);
+  }
+  $('#p-new').onclick = async () => {
+    const nn = prompt('Tên dự án mới:', 'Dự án ' + (list.length + 1)); if (!nn) return;
+    await snap(); await flush();
+    const p = await createProject(nn, { files: { 'main.2o': 'entry {\n    msg "Xin chào\\n";\n}\n' }, main: 'main.2o', active: 'main.2o', open: ['main.2o'] });
+    await loadInto(p); renderAll(); check(); $('#pdlg').close();
+  };
+  $('#p-imp').onclick = () => $('#pimp').click();
+  const meta = () => JSON.stringify({ format: '2olang-project', version: 1, name: project.name, main: project.main, order: project.order });
+  $('#p-zip').onclick = () => download(safeName(project.name) + '.zip', makeZip({ ...project.files, '2olang-project.json': meta() }), 'application/zip');
+  $('#p-json').onclick = () => download(safeName(project.name) + '.json', JSON.stringify({ format: '2olang-project', version: 1, name: project.name, main: project.main, order: project.order, files: project.files }, null, 2), 'application/json');
+  $('#p-file').onclick = async () => {
+    const name = project.active, text = project.files[name];
+    if (window.showSaveFilePicker) {
+      try { const h = await showSaveFilePicker({ suggestedName: name.split('/').pop(), types: [{ description: 'Mã 2oLang', accept: { 'text/plain': ['.2o'] } }] }); const w = await h.createWritable(); await w.write(text); await w.close(); return; }
+      catch (e) { if (e && e.name === 'AbortError') return; }
+    }
+    download(name.split('/').pop(), text, 'text/plain');
+  };
+}
+$('#projbtn').onclick = async () => { await flush(); await renderProjects(); $('#pdlg').showModal(); };
+$('#pimp').onchange = async (e) => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  try {
+    let data;
+    if (/\.zip$/i.test(f.name)) {
+      const z = await readZip(new Uint8Array(await f.arrayBuffer()));
+      const m = z['2olang-project.json'] ? JSON.parse(z['2olang-project.json']) : {};
+      const files = {}; for (const [k, v] of Object.entries(z)) if (k.endsWith('.2o')) files[k] = v.replace(/\r\n?/g, '\n');
+      data = { name: m.name || f.name.replace(/\.zip$/i, ''), files, order: m.order, main: m.main };
+    } else if (/\.json$/i.test(f.name)) {
+      const m = JSON.parse(await f.text());
+      if (!m || !m.files) throw new Error('JSON không phải dự án 2oLang');
+      data = { name: m.name || f.name.replace(/\.json$/i, ''), files: m.files, order: m.order, main: m.main };
+    } else data = { name: f.name.replace(/\.2o$/, ''), files: { [f.name]: (await f.text()).replace(/\r\n?/g, '\n') }, main: f.name };
+    if (!Object.keys(data.files).length) throw new Error('Không có file .2o nào');
+    await snap(); await flush();
+    await loadInto(await createProject(data.name, data)); renderAll(); check();
+    $('#pdlg').close();
+  } catch (err) { alert('Không nhập được: ' + err.message); }
+};
+// ---------- lịch sử phiên bản ----------
+async function renderHistory() {
+  await snap();
+  const name = project.active, cur = project.files[name];
+  const snaps = await store.snaps(project.id, name);
+  const b = $('#hbody');
+  b.innerHTML = `<h3>Lịch sử: ${name.replace(/</g, '&lt;')}</h3><p style="color:var(--dim);font-size:12px">Tự lưu khi chạy, đổi file và mỗi 90 giây nếu có thay đổi (giữ 40 bản gần nhất).</p><div class="plist" id="h-list"></div><div class="hprev" id="h-prev" hidden></div>`;
+  const L = $('#h-list');
+  if (!snaps.length) L.innerHTML = '<div class="prow"><span class="pn">Chưa có phiên bản nào.</span></div>';
+  const lines = (t) => t.split('\n').length;
+  for (const sn of snaps) {
+    const r = document.createElement('div'); r.className = 'prow';
+    const d = lines(sn.text) - lines(cur);
+    r.innerHTML = '<span class="pn"></span><span class="pt"></span><button data-a="view">Xem</button><button data-a="res">Khôi phục</button>';
+    r.querySelector('.pn').textContent = fmt(sn.t) + (sn.text === cur ? ' (giống hiện tại)' : '');
+    r.querySelector('.pt').textContent = `${lines(sn.text)} dòng (${d >= 0 ? '+' : ''}${d} so với hiện tại)`;
+    r.onclick = async (e) => {
+      const a = e.target.dataset && e.target.dataset.a;
+      if (a === 'res' || (!a && false)) {
+        project.files[name] = sn.text; editor.setText(sn.text); save(); check(); $('#hdlg').close();
+      } else {
+        const pv = $('#h-prev'); pv.hidden = false; pv.textContent = sn.text;
+      }
+    };
+    L.appendChild(r);
+  }
+}
+$('#histbtn').onclick = async () => { await renderHistory(); $('#hdlg').showModal(); };
+
 window.__app = { get project() { return project; }, run, check, term, editor };
 boot();

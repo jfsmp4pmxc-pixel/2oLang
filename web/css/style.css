@@ -74,3 +74,13 @@ html{-webkit-text-size-adjust:100%;touch-action:manipulation}
 input,textarea,select{font-size:16px}
 .ed-find input{font-size:16px}
 .inbar input,.stdinbox textarea,.ed-find input{font-size:16px}
+
+#projbtn #pname{max-width:140px;display:inline-block;vertical-align:bottom;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#pdlg,#hdlg{width:min(640px,94vw)}
+.plist{max-height:40vh;overflow:auto;border:1px solid var(--bd);border-radius:8px;margin:8px 0}
+.prow{display:flex;align-items:center;gap:6px;padding:7px 10px;border-bottom:1px solid var(--bd);cursor:pointer}.prow:last-child{border:0}.prow:hover{background:var(--bg3)}.prow.on{background:var(--bg3);box-shadow:inset 3px 0 var(--acc)}
+.prow .pn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.prow .pt{font-size:12px;color:var(--dim)}
+.prow button{background:none;border:0;color:var(--dim);cursor:pointer;font-size:14px}.prow button:hover{color:var(--fg)}
+.pact{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.hprev{white-space:pre;overflow:auto;max-height:30vh;font:12px var(--mono);background:var(--bg);border:1px solid var(--bd);border-radius:8px;padding:8px;margin-top:8px}
+#st-save{opacity:.85}
