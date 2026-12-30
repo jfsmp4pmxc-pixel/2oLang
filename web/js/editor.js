@@ -31,6 +31,7 @@ export class CodeEditor {
     this.ov = root.querySelector('.ed-ov'); this.hl = root.querySelector('.ed-hl'); this.ta = root.querySelector('.ed-ta');
     this.find = root.querySelector('.ed-find'); this.acEl = root.querySelector('.ed-ac');
     this.markers = []; this.fq = { text: '', cs: false, re: false }; this.acItems = []; this.acSel = 0;
+    this.cfg = { autoClose: true, autoComplete: true };
     this.fontSize = opts.fontSize || 14;
     this.setFont(this.fontSize);
     this.ta.addEventListener('input', () => this.changed());
@@ -226,7 +227,7 @@ export class CodeEditor {
       else this.insert('\n' + ind);
       return;
     }
-    if (!ctrl && !e.altKey) {
+    if (!ctrl && !e.altKey && this.cfg.autoClose) {
       if (PAIRS[e.key] !== undefined) {
         const cl = PAIRS[e.key];
         if (e.key === '"' && v[s] === '"' && s === en) { e.preventDefault(); ta.setSelectionRange(s + 1, s + 1); this.cursorMoved(); return; }
@@ -288,6 +289,7 @@ export class CodeEditor {
     return { start: b, word: v.slice(b, s) };
   }
   maybeAc(force) {
+    if (!this.cfg.autoComplete && !force) return this.hideAc();
     if (this.ta.selectionStart !== this.ta.selectionEnd) return this.hideAc();
     const { word } = this.wordAt();
     if (!force && word.length < 2) return this.hideAc();

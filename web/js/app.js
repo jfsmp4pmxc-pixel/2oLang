@@ -7,6 +7,9 @@ import { EXAMPLES } from './examples.js';
 const $ = (s) => document.querySelector(s);
 const LIBS = ['CioStyle'];
 const KEY = '2olang-web-project-v1';
+const VERSION = '2026-12-30 · giao diện GitHub + cài đặt';
+const SKEY = '2olang-settings';
+const settings = Object.assign({ theme: 'auto', fontSize: 0, autoClose: true, autoComplete: true, liveCheck: true }, (() => { try { return JSON.parse(localStorage.getItem(SKEY)) || {}; } catch (_) { return {}; } })());
 
 // ---------- cross-origin isolation (cần cho input tương tác) ----------
 if (!crossOriginIsolated && 'serviceWorker' in navigator && window.isSecureContext && !sessionStorage.getItem('coi-tried')) {
@@ -46,7 +49,7 @@ function save() { clearTimeout(saveT); saveT = setTimeout(() => { try { localSto
 // ---------- khởi tạo thành phần ----------
 const term = new Terminal($('#term'));
 const editor = new CodeEditor($('#editor'), {
-  fontSize: matchMedia('(pointer: coarse)').matches ? 16 : 14,
+  fontSize: settings.fontSize || (matchMedia('(pointer: coarse)').matches ? 16 : 14),
   onChange: (t) => { project.files[project.active] = t; save(); scheduleCheck(); },
   onCursor: (l, c, sel, n) => { $('#st-pos').textContent = `Dòng ${l}, Cột ${c}`; $('#st-sel').textContent = sel ? `(${sel} ký tự được chọn)` : ''; $('#st-info').textContent = `${n} dòng`; },
 });
@@ -140,7 +143,7 @@ function renderAll() { editor.setText(project.files[project.active]); renderFile
 
 // ---------- kiểm tra liên tục ----------
 let checkT = 0, lastErrors = [], lastRes = null;
-function scheduleCheck() { clearTimeout(checkT); checkT = setTimeout(check, 350); }
+function scheduleCheck() { clearTimeout(checkT); if (!settings.liveCheck) return; checkT = setTimeout(check, 350); }
 function compileProject() {
   const files = collectFiles(project.main, (p) => project.files[p], libs);
   const t0 = performance.now();
@@ -299,7 +302,39 @@ $('#share').onclick = async () => {
   try { await navigator.clipboard.writeText(link); $('#share').textContent = '✓ Đã chép'; } catch (_) { prompt('Sao chép liên kết:', link); }
   setTimeout(() => ($('#share').textContent = '🔗 Chia sẻ'), 1500);
 };
-$('#theme').onclick = () => { const d = document.documentElement; d.dataset.theme = d.dataset.theme === 'dark' ? 'light' : 'dark'; localStorage.setItem('2olang-theme', d.dataset.theme); };
+function applyTheme() {
+  const t = settings.theme === 'auto' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : settings.theme;
+  document.documentElement.dataset.theme = t;
+  try { localStorage.setItem('2olang-theme', settings.theme); } catch (_) {}
+}
+function saveSettings() { try { localStorage.setItem(SKEY, JSON.stringify(settings)); } catch (_) {} }
+$('#theme').onclick = () => { settings.theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; saveSettings(); applyTheme(); };
+matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { if (settings.theme === 'auto') applyTheme(); });
+applyTheme();
+editor.cfg.autoClose = settings.autoClose; editor.cfg.autoComplete = settings.autoComplete;
+$('#settings').onclick = () => {
+  const b = $('#sbody');
+  b.innerHTML = `<h3>Cài đặt</h3><table>
+  <tr><td>Giao diện</td><td><select id="s-theme"><option value="auto">Theo hệ thống</option><option value="light">GitHub Light</option><option value="dark">GitHub Dark</option></select></td></tr>
+  <tr><td>Cỡ chữ editor</td><td><input id="s-fs" type="number" min="9" max="32" style="width:70px"> px</td></tr>
+  <tr><td>Tự đóng ngoặc / nháy</td><td><input id="s-ac" type="checkbox"></td></tr>
+  <tr><td>Gợi ý mã</td><td><input id="s-comp" type="checkbox"></td></tr>
+  <tr><td>Kiểm tra lỗi khi gõ</td><td><input id="s-live" type="checkbox"></td></tr>
+  <tr><td>Tải lại bản mới</td><td><button id="s-reset" class="btn" type="button">Xoá bộ nhớ đệm &amp; tải lại</button></td></tr></table>
+  <p style="color:var(--dim);font-size:12px">Phiên bản: ${VERSION}<br>Nhập tương tác (SharedArrayBuffer): ${canBlock ? 'bật' : 'tắt'}</p>`;
+  $('#s-theme').value = settings.theme; $('#s-fs').value = editor.fontSize;
+  $('#s-ac').checked = settings.autoClose; $('#s-comp').checked = settings.autoComplete; $('#s-live').checked = settings.liveCheck;
+  $('#s-theme').onchange = (e) => { settings.theme = e.target.value; saveSettings(); applyTheme(); };
+  $('#s-fs').onchange = (e) => { const v = Math.max(9, Math.min(32, +e.target.value || 14)); settings.fontSize = v; editor.setFont(v); saveSettings(); };
+  $('#s-ac').onchange = (e) => { settings.autoClose = editor.cfg.autoClose = e.target.checked; saveSettings(); };
+  $('#s-comp').onchange = (e) => { settings.autoComplete = editor.cfg.autoComplete = e.target.checked; saveSettings(); };
+  $('#s-live').onchange = (e) => { settings.liveCheck = e.target.checked; saveSettings(); if (e.target.checked) check(); };
+  $('#s-reset').onclick = async () => {
+    try { for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); for (const k of await caches.keys()) await caches.delete(k); } catch (_) {}
+    sessionStorage.removeItem('coi-tried'); location.reload();
+  };
+  $('#sdlg').showModal();
+};
 $('#help').onclick = () => {
   $('#dlgbody').innerHTML = `<h3>Phím tắt</h3><table>
   <tr><td><kbd>Ctrl</kbd>+<kbd>Enter</kbd> / <kbd>F5</kbd></td><td>Biên dịch và chạy</td></tr>

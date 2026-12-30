@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>2oLang Web — trình biên dịch Wasm + trình soạn thảo</title>
-<script>try{var t=localStorage.getItem("2olang-theme")||(matchMedia("(prefers-color-scheme: light)").matches?"light":"dark");document.documentElement.dataset.theme=t}catch(e){}</script>
+<script>try{var t=localStorage.getItem("2olang-theme");if(t!=="light"&&t!=="dark")t=matchMedia("(prefers-color-scheme: light)").matches?"light":"dark";document.documentElement.dataset.theme=t}catch(e){}</script>
 <link rel="stylesheet" href="css/style.css">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%234f46e5'/%3E%3Ctext x='16' y='22' font-size='16' font-family='monospace' font-weight='700' text-anchor='middle' fill='white'%3E2o%3C/text%3E%3C/svg%3E">
 </head>
@@ -19,6 +19,7 @@
   <button id="share" class="btn" title="Sao chép liên kết chứa mã">🔗 Chia sẻ</button>
   <button id="dlwasm" class="btn" title="Tải file .wasm đã biên dịch">⬇ .wasm</button>
   <button id="theme" class="btn" title="Đổi giao diện sáng/tối">☾</button>
+  <button id="settings" class="btn" title="Cài đặt">⚙</button>
   <button id="help" class="btn" title="Phím tắt">?</button>
 </header>
 <main id="main">
@@ -50,6 +51,7 @@
     </form>
   </section>
 </main>
+<dialog id="sdlg"><div id="sbody"></div><form method="dialog"><button class="btn primary">Xong</button></form></dialog>
 <dialog id="dlg"><div id="dlgbody"></div><form method="dialog"><button class="btn primary">Đóng</button></form></dialog>
 <input id="filein" type="file" accept=".2o,text/plain" multiple hidden>
 <script type="module" src="js/app.js"></script>
