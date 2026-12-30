@@ -46,6 +46,7 @@ function save() { clearTimeout(saveT); saveT = setTimeout(() => { try { localSto
 // ---------- khởi tạo thành phần ----------
 const term = new Terminal($('#term'));
 const editor = new CodeEditor($('#editor'), {
+  fontSize: matchMedia('(pointer: coarse)').matches ? 16 : 14,
   onChange: (t) => { project.files[project.active] = t; save(); scheduleCheck(); },
   onCursor: (l, c, sel, n) => { $('#st-pos').textContent = `Dòng ${l}, Cột ${c}`; $('#st-sel').textContent = sel ? `(${sel} ký tự được chọn)` : ''; $('#st-info').textContent = `${n} dòng`; },
 });
