@@ -1,6 +1,7 @@
 // Terminal giả lập: hiểu tập con ANSI mà runtime 2oLang phát ra (SGR, di chuyển con trỏ, xoá màn hình, ẩn/hiện con trỏ)
-const PAL = ['#2e3436','#cc0000','#4e9a06','#c4a000','#3465a4','#75507b','#06989a','#d3d7cf'];
-const BRIGHT = ['#555753','#ef2929','#8ae234','#fce94f','#729fcf','#ad7fa8','#34e2e2','#eeeeec'];
+// màu ANSI theo bảng GitHub; dùng biến CSS để tự đổi theo chủ đề sáng/tối
+const PAL = ['var(--a0)','var(--a1)','var(--a2)','var(--a3)','var(--a4)','var(--a5)','var(--a6)','var(--a7)'];
+const BRIGHT = ['var(--b0)','var(--b1)','var(--b2)','var(--b3)','var(--b4)','var(--b5)','var(--b6)','var(--b7)'];
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 export class Terminal {

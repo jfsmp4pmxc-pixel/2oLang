@@ -300,7 +300,6 @@ $('#share').onclick = async () => {
   setTimeout(() => ($('#share').textContent = '🔗 Chia sẻ'), 1500);
 };
 $('#theme').onclick = () => { const d = document.documentElement; d.dataset.theme = d.dataset.theme === 'dark' ? 'light' : 'dark'; localStorage.setItem('2olang-theme', d.dataset.theme); };
-if (localStorage.getItem('2olang-theme')) document.documentElement.dataset.theme = localStorage.getItem('2olang-theme');
 $('#help').onclick = () => {
   $('#dlgbody').innerHTML = `<h3>Phím tắt</h3><table>
   <tr><td><kbd>Ctrl</kbd>+<kbd>Enter</kbd> / <kbd>F5</kbd></td><td>Biên dịch và chạy</td></tr>
